@@ -267,22 +267,27 @@ async function handleSubmit(): Promise<void> {
           <span v-if="fieldError('otp_code')" class="field-err">{{ fieldError('otp_code') }}</span>
         </div>
 
-        <div v-if="mode === 'register'" class="grid-3">
-          <div class="field">
-            <label for="auth-first">First Name</label>
-            <input id="auth-first" v-model="firstName" class="input" required />
-            <span v-if="fieldError('first_name')" class="field-err">{{ fieldError('first_name') }}</span>
+        <template v-if="mode === 'register'">
+          <div class="alert alert-warning small" style="padding: 0.65rem 0.85rem;">
+            <strong>Legal Name Notice:</strong> Enter your exact legal name as printed on your Nigerian bank account and BVN/NIN — payouts and KYC verification require a name match.
           </div>
-          <div class="field">
-            <label for="auth-middle">Middle Name</label>
-            <input id="auth-middle" v-model="middleName" class="input" placeholder="Optional" />
+          <div class="grid-3">
+            <div class="field">
+              <label for="auth-first">First Name</label>
+              <input id="auth-first" v-model="firstName" class="input" required />
+              <span v-if="fieldError('first_name')" class="field-err">{{ fieldError('first_name') }}</span>
+            </div>
+            <div class="field">
+              <label for="auth-middle">Middle Name</label>
+              <input id="auth-middle" v-model="middleName" class="input" placeholder="Optional" />
+            </div>
+            <div class="field">
+              <label for="auth-last">Last Name</label>
+              <input id="auth-last" v-model="lastName" class="input" required />
+              <span v-if="fieldError('last_name')" class="field-err">{{ fieldError('last_name') }}</span>
+            </div>
           </div>
-          <div class="field">
-            <label for="auth-last">Last Name</label>
-            <input id="auth-last" v-model="lastName" class="input" required />
-            <span v-if="fieldError('last_name')" class="field-err">{{ fieldError('last_name') }}</span>
-          </div>
-        </div>
+        </template>
 
         <div v-if="mode === 'register' || mode === 'recover'" class="field">
           <label for="auth-email">Recovery Email {{ mode === 'register' ? '(Optional)' : '(If configured)' }}</label>

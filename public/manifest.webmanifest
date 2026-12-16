@@ -2,7 +2,7 @@
   "name": "Venance App",
   "short_name": "Venance",
   "description": "Nigerian VERY P2P marketplace, VeryChain wallet hub, swaps, digital store, and credit.",
-  "start_url": "/",
+  "start_url": "/auth",
   "display": "standalone",
   "background_color": "#05080d",
   "theme_color": "#05080d",

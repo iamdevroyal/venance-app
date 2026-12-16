@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { RefreshCw, ShieldCheck, Trash2, Wallet, Landmark } from '@lucide/vue';
 import { ApiError, apiRequest } from '@/lib/api';
 import { formatIsoDate, formatWeiSummary } from '@/lib/formatters';
@@ -61,6 +61,12 @@ const bankCode = ref('');
 const bankName = ref('');
 const accountNumber = ref('');
 const accountName = ref('');
+const resolvingAccount = ref(false);
+const resolvedAccountSource = ref<'paystack' | 'manual' | 'unavailable' | null>(null);
+const resolvedKycMatch = ref<boolean | null>(null);
+const resolveHint = ref('');
+const resolveError = ref('');
+let resolveSeq = 0;
 
 const kycTier = ref<1 | 2 | 3>(2);
 const idType = ref<'bvn' | 'nin'>('bvn');
@@ -227,6 +233,67 @@ async function removeWallet(id: number): Promise<void> {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to disconnect wallet.';
   } finally {
     busy.value = false;
+  }
+}
+
+watch([accountNumber, bankCode], ([nextNum, nextCode]) => {
+  const digits = nextNum.replace(/\D/g, '').slice(0, 10);
+  if (digits !== nextNum) {
+    accountNumber.value = digits;
+    return;
+  }
+
+  resolveError.value = '';
+  resolveHint.value = '';
+  resolvedKycMatch.value = null;
+
+  if (digits.length < 10 || !nextCode.trim()) {
+    if (resolvedAccountSource.value === 'paystack') {
+      accountName.value = '';
+    }
+    resolvedAccountSource.value = null;
+    return;
+  }
+
+  void resolveBankAccount(nextCode.trim(), digits);
+});
+
+async function resolveBankAccount(code: string, number: string): Promise<void> {
+  const seq = ++resolveSeq;
+  resolvingAccount.value = true;
+  resolveError.value = '';
+  resolveHint.value = '';
+
+  try {
+    const res = await apiRequest<{
+      resolved: boolean;
+      account_name: string | null;
+      kyc_name_matched: boolean | null;
+      source: 'paystack' | 'manual' | 'unavailable';
+      message: string | null;
+    }>(`/payout-accounts/resolve?bank_code=${encodeURIComponent(code)}&account_number=${encodeURIComponent(number)}`);
+
+    if (seq !== resolveSeq) return;
+
+    resolvedAccountSource.value = res.source;
+    resolvedKycMatch.value = res.kyc_name_matched;
+
+    if (res.resolved && res.account_name) {
+      accountName.value = res.account_name;
+      resolveHint.value = 'Verified via Paystack';
+    } else {
+      resolveHint.value = res.message ?? 'Enter your legal account name matching your KYC profile.';
+    }
+  } catch (err) {
+    if (seq !== resolveSeq) return;
+    resolvedAccountSource.value = null;
+    resolvedKycMatch.value = null;
+    accountName.value = '';
+    resolveError.value = err instanceof ApiError ? err.firstDetail() : 'Could not verify bank account number.';
+  } finally {
+    if (seq === resolveSeq) {
+      resolvingAccount.value = false;
+    }
   }
 }
 
@@ -461,11 +528,38 @@ onUnmounted(() => {
               <input v-model="accountNumber" class="input mono" inputmode="numeric" maxlength="10" placeholder="0123456789" required />
             </div>
             <div class="field">
-              <label>Account Name (Optional if resolved)</label>
-              <input v-model="accountName" class="input" placeholder="Full legal name" />
+              <div class="row-between">
+                <label>Account Name</label>
+                <span v-if="resolvingAccount" class="small muted" style="font-size: 0.72rem;">Resolving via Paystack...</span>
+                <span v-else-if="resolvedAccountSource === 'paystack'" class="pill pill-emerald" style="font-size: 0.68rem;">
+                  Paystack Prefilled
+                </span>
+              </div>
+              <input
+                v-model="accountName"
+                class="input"
+                placeholder="Auto-fills on 10 digits or enter legal name"
+                :readonly="resolvedAccountSource === 'paystack'"
+              />
             </div>
           </div>
-          <button type="submit" class="btn btn-secondary btn-sm" :disabled="busy">Verify &amp; Save Bank Account</button>
+          <div v-if="resolveError" class="alert alert-error small" style="padding: 0.55rem 0.75rem;">
+            {{ resolveError }}
+          </div>
+          <div
+            v-else-if="resolvedKycMatch === false"
+            class="alert alert-warning small"
+            style="padding: 0.55rem 0.75rem;"
+          >
+            Account holder name does not appear to match your Venance KYC profile name. NGN payouts require your own bank account.
+          </div>
+          <div v-else-if="resolvedKycMatch === true" class="small" style="color: var(--accent-emerald-bright);">
+            Paystack resolved account name matches your KYC profile name.
+          </div>
+          <div v-else-if="resolveHint" class="small muted">{{ resolveHint }}</div>
+          <button type="submit" class="btn btn-secondary btn-sm" :disabled="busy || resolvingAccount || Boolean(resolveError)">
+            Verify &amp; Save Bank Account
+          </button>
         </form>
       </section>
 
