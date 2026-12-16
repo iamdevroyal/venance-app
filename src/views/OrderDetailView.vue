@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { RefreshCw, Send, ShieldAlert, ShieldCheck } from '@lucide/vue';
 import { ApiError, apiRequest } from '@/lib/api';
@@ -24,10 +24,19 @@ interface OrderDetail {
   deposit_deadline_at: string | null;
   payment_deadline_at: string | null;
   ngn_payout_instructions: {
+    bank_code?: string;
     bank_name: string;
-    bank_code: string;
     account_number: string;
     account_name: string;
+  } | null;
+  escrow_deposit?: {
+    tx_hash?: string;
+    confirmations?: number;
+    status?: string;
+  } | null;
+  escrow_release?: {
+    tx_hash?: string | null;
+    status?: string;
   } | null;
 }
 
@@ -44,6 +53,7 @@ const orderId = route.params.id as string;
 
 const order = ref<OrderDetail | null>(null);
 const messages = ref<ChatMessage[]>([]);
+let pollTimer: number | null = null;
 
 const txHash = ref('');
 const paymentRef = ref('');
@@ -168,7 +178,21 @@ async function openDispute(): Promise<void> {
   }
 }
 
-onMounted(loadOrder);
+onMounted(async () => {
+  await loadOrder();
+  pollTimer = window.setInterval(() => {
+    const s = order.value?.status;
+    if (s && ['completed', 'cancelled', 'refunded', 'expired'].includes(s)) return;
+    void loadOrder();
+  }, 10000);
+});
+
+onUnmounted(() => {
+  if (pollTimer !== null) {
+    window.clearInterval(pollTimer);
+    pollTimer = null;
+  }
+});
 </script>
 
 <template>
@@ -237,6 +261,9 @@ onMounted(loadOrder);
           <div><span class="muted">NUBAN:</span> <strong class="mono">{{ order.ngn_payout_instructions.account_number }}</strong></div>
           <div><span class="muted">Account Name:</span> <strong>{{ order.ngn_payout_instructions.account_name }}</strong></div>
         </div>
+        <div v-if="order.payment_deadline_at" class="small muted">
+          NGN payment deadline: <strong class="mono">{{ formatIsoDate(order.payment_deadline_at) }}</strong>
+        </div>
 
         <form
           v-if="auth.user?.id === order.very_buyer_id && ['escrow_funded', 'awaiting_settlement_payment'].includes(order.status)"
@@ -248,7 +275,7 @@ onMounted(loadOrder);
           <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">Mark NGN Sent</button>
         </form>
 
-        <div v-if="auth.user?.id === order.very_seller_id && order.status === 'payment_under_verification'">
+        <div v-if="auth.user?.id === order.very_seller_id && ['payment_marked_sent', 'payment_under_verification'].includes(order.status)">
           <button type="button" class="btn btn-primary" :disabled="busy" @click="confirmRelease">
             Confirm NGN Settlement &amp; Release Escrow
           </button>
@@ -257,6 +284,18 @@ onMounted(loadOrder);
 
       <div v-else class="alert alert-warning small">
         NGN bank details stay locked until VERY escrow reaches 12 VeryChain confirmations.
+      </div>
+
+      <div v-if="order.escrow_deposit || order.escrow_release" class="box small stack" style="gap: 0.35rem;">
+        <div v-if="order.escrow_deposit">
+          Escrow Deposit: <span class="mono">{{ order.escrow_deposit.tx_hash ?? 'Pending' }}</span>
+          • Confirmations: <strong class="mono">{{ order.escrow_deposit.confirmations ?? 0 }}</strong>
+          • Status: <span class="pill pill-emerald">{{ order.escrow_deposit.status ?? 'detected' }}</span>
+        </div>
+        <div v-if="order.escrow_release">
+          Escrow Release: <span class="mono">{{ order.escrow_release.tx_hash ?? 'Queued for worker broadcast' }}</span>
+          • Status: <span class="pill pill-cyan">{{ order.escrow_release.status ?? 'queued' }}</span>
+        </div>
       </div>
     </section>
 
@@ -308,6 +347,18 @@ onMounted(loadOrder);
 .phone-form {
   display: flex;
   gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.phone-form > .input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .phone-form > .btn {
+    width: 100%;
+  }
 }
 
 .chat-list {

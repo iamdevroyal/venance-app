@@ -44,6 +44,10 @@ export const useAuthStore = defineStore('auth', () => {
   const consents = ref<PolicyConsentItem[]>([]);
   const kycCases = ref<KycCaseItem[]>([]);
   const loading = ref(false);
+  const hydrated = ref(false);
+  const otpEnabled = ref(false);
+  const authConfigLoaded = ref(false);
+  const walletCooldownHours = ref(4);
 
   const isAuthenticated = computed(() => Boolean(token.value && user.value));
   const displayName = computed(() => {
@@ -55,6 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
   function setSession(nextToken: string, nextUser: CustomerUser): void {
     token.value = nextToken;
     user.value = nextUser;
+    hydrated.value = true;
     localStorage.setItem(TOKEN_KEY, nextToken);
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
   }
@@ -64,6 +69,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null;
     consents.value = [];
     kycCases.value = [];
+    hydrated.value = true;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
   }
@@ -72,6 +78,23 @@ export const useAuthStore = defineStore('auth', () => {
     () => token.value,
     () => clearSession(),
   );
+
+  async function fetchAuthConfig(): Promise<void> {
+    try {
+      const cfg = await apiRequest<{
+        otp_enabled: boolean;
+        wallet_change_cooldown_hours?: number;
+      }>('/auth/config', { auth: false });
+      otpEnabled.value = Boolean(cfg.otp_enabled);
+      if (typeof cfg.wallet_change_cooldown_hours === 'number') {
+        walletCooldownHours.value = cfg.wallet_change_cooldown_hours;
+      }
+    } catch {
+      otpEnabled.value = false;
+    } finally {
+      authConfigLoaded.value = true;
+    }
+  }
 
   async function requestOtp(phone: string, purpose: 'register' | 'login' | 'recovery'): Promise<{ message: string; expires_in_minutes: number }> {
     return apiRequest('/auth/otp/request', {
@@ -83,7 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function register(payload: {
     phone: string;
-    otp_code: string;
+    otp_code?: string;
     pin: string;
     first_name: string;
     middle_name?: string;
@@ -141,12 +164,28 @@ export const useAuthStore = defineStore('auth', () => {
     otp_code: string;
     new_pin: string;
     recovery_email?: string;
-  }): Promise<{ message: string }> {
-    return apiRequest('/auth/recover-pin', {
+  }): Promise<{ message: string; recovery_cooldown_until: string | null }> {
+    const res = await apiRequest<{ message: string; recovery_cooldown_until: string | null }>('/auth/recover-pin', {
       method: 'POST',
       auth: false,
       body: payload,
     });
+    clearSession();
+    return res;
+  }
+
+  async function hydrateSession(): Promise<void> {
+    if (!token.value) {
+      hydrated.value = true;
+      return;
+    }
+    try {
+      await fetchMe();
+    } catch {
+      // 401 is handled by configureApiClient -> clearSession(); preserve state on transient network failure.
+    } finally {
+      hydrated.value = true;
+    }
   }
 
   async function fetchMe(): Promise<void> {
@@ -199,14 +238,20 @@ export const useAuthStore = defineStore('auth', () => {
     consents,
     kycCases,
     loading,
+    hydrated,
+    otpEnabled,
+    authConfigLoaded,
+    walletCooldownHours,
     isAuthenticated,
     displayName,
+    fetchAuthConfig,
     requestOtp,
     register,
     login,
     loginWithOtp,
     recoverPin,
     fetchMe,
+    hydrateSession,
     fetchKyc,
     submitKyc,
     logout,

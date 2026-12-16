@@ -151,7 +151,7 @@ async function handleLogout(): Promise<void> {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding-bottom: 5rem;
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 .top-header-wrap {
@@ -294,13 +294,14 @@ async function handleLogout(): Promise<void> {
 
   .mobile-dock {
     position: fixed;
-    left: 0.75rem;
-    right: 0.75rem;
-    bottom: 0.75rem;
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
     z-index: 50;
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    padding: 0.45rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.2rem;
+    padding: 0.42rem 0.42rem calc(0.42rem + env(safe-area-inset-bottom, 0px));
     border-radius: 20px;
     background: var(--bg-glass-strong);
     backdrop-filter: blur(22px);
@@ -310,20 +311,47 @@ async function handleLogout(): Promise<void> {
   }
 
   .dock-link {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.2rem;
-    padding: 0.35rem 0.2rem;
-    font-size: 0.66rem;
+    gap: 0.18rem;
+    padding: 0.38rem 0.15rem;
+    font-size: 0.65rem;
     font-weight: 600;
     color: var(--text-secondary);
     border-radius: 12px;
   }
 
+  .dock-link span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .dock-link.active {
     color: var(--accent-emerald-bright);
     background: var(--accent-emerald-soft);
+  }
+}
+
+@media (max-width: 640px) {
+  .top-header-wrap {
+    top: 0.45rem;
+    padding: 0 0.65rem;
+    margin-top: 0.5rem;
+  }
+
+  .top-header {
+    padding: 0.55rem 0.75rem;
+    border-radius: 20px;
+  }
+
+  .workspace {
+    margin-top: 0.85rem;
+    padding: 0 0.65rem;
+    gap: 0.85rem;
   }
 }
 

@@ -62,6 +62,13 @@ const filteredProducts = computed(() =>
   catFilter.value === 'all' ? products.value : products.value.filter((p) => p.category === catFilter.value),
 );
 
+const checkoutPreview = computed(() => {
+  if (!selectedProduct.value) return null;
+  const baseKobo = parseNgnToKobo(amountNgn.value);
+  const feeKobo = Math.round((baseKobo * selectedProduct.value.fee_bps) / 10000);
+  return { baseKobo, feeKobo, totalKobo: baseKobo + feeKobo };
+});
+
 async function loadCatalogue(): Promise<void> {
   try {
     const cat = await apiRequest<{ enabled: boolean; products: StoreProduct[] }>('/store/products', { auth: false });
@@ -80,6 +87,11 @@ async function loadCatalogue(): Promise<void> {
 function selectProduct(p: StoreProduct): void {
   selectedProduct.value = p;
   amountNgn.value = String((p.fixed_amount_kobo ?? p.min_amount_kobo) / 100);
+  if (p.accepts_ngn) {
+    paymentMethod.value = 'ngn';
+  } else if (p.accepts_very) {
+    paymentMethod.value = 'very_escrow';
+  }
 }
 
 async function createOrder(): Promise<void> {
@@ -172,7 +184,7 @@ onMounted(loadCatalogue);
 <template>
   <div class="stack">
     <div v-if="!storeEnabled" class="alert alert-warning">
-      VERY Store checkout is currently gated off (`STORE_ENABLED=false`) pending live biller settlement sign-off. Catalogue preview remains available.
+      VERY Store checkout is launching soon while we finalize merchant connections. You can browse available products below.
     </div>
     <div v-if="errorMsg" class="alert alert-error">{{ errorMsg }}</div>
     <div v-if="successMsg" class="alert alert-success">{{ successMsg }}</div>
@@ -214,7 +226,10 @@ onMounted(loadCatalogue);
 
     <!-- Checkout Panel -->
     <section v-if="selectedProduct" class="glass-card stack">
-      <h2 class="section-title">Checkout: {{ selectedProduct.name }}</h2>
+      <div class="row-between">
+        <h2 class="section-title">Checkout: {{ selectedProduct.name }}</h2>
+        <span class="pill pill-cyan">{{ selectedProduct.delivery_expectation }}</span>
+      </div>
       <form class="grid-3" @submit.prevent="createOrder">
         <div class="field">
           <label>Denomination (NGN)</label>
@@ -236,7 +251,12 @@ onMounted(loadCatalogue);
           <label>{{ selectedProduct.category === 'gift_card' ? 'Recipient Email' : 'Nigerian Phone Number' }}</label>
           <input v-model="recipient" class="input mono" placeholder="0803... or email" required />
         </div>
-        <button type="submit" class="btn btn-primary" :disabled="busy">Place Order</button>
+        <div v-if="checkoutPreview" class="small muted" style="grid-column: 1 / -1;">
+          Face Value: <strong class="mono">{{ formatKoboToNgn(checkoutPreview.baseKobo) }}</strong>
+          • Service Fee ({{ (selectedProduct.fee_bps / 100).toFixed(2) }}%): <strong class="mono">{{ formatKoboToNgn(checkoutPreview.feeKobo) }}</strong>
+          • Est. Total: <strong class="mono">{{ formatKoboToNgn(checkoutPreview.totalKobo) }}</strong>
+        </div>
+        <button type="submit" class="btn btn-primary" :disabled="busy || !storeEnabled">Place Order</button>
       </form>
     </section>
 
@@ -251,7 +271,7 @@ onMounted(loadCatalogue);
           <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="initPaystack">
             1. Initialize Paystack Session
           </button>
-          <input v-model="paystackRef" class="input mono" style="max-width: 260px;" placeholder="Paystack reference" />
+          <input v-model="paystackRef" class="input mono" style="flex: 1 1 200px; min-width: 0;" placeholder="Paystack reference" />
           <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="confirmNgnPay">
             2. Verify &amp; Fulfil
           </button>
@@ -262,8 +282,8 @@ onMounted(loadCatalogue);
           Send <strong class="mono">{{ activeOrder.expected_very_deposit_wei }} wei</strong> to
           <strong class="mono">{{ activeOrder.escrow_address }}</strong>, then submit tx hash:
         </div>
-        <div style="display: flex; gap: 0.5rem;">
-          <input v-model="veryTxHash" class="input mono" placeholder="0x... VeryChain tx hash" />
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <input v-model="veryTxHash" class="input mono" style="flex: 1 1 220px; min-width: 0;" placeholder="0x... VeryChain tx hash" />
           <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="verifyVeryTx">Verify &amp; Fulfil</button>
         </div>
       </template>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import { RefreshCw, Repeat, ArrowLeftRight, ShoppingBag, Landmark, ShieldAlert } from '@lucide/vue';
 import { apiRequest } from '@/lib/api';
-import { formatIsoDate, formatKoboToNgn, formatWeiToVery, truncateAddress } from '@/lib/formatters';
+import { formatIsoDate, formatKoboToNgn, formatWeiSummary, formatWeiToVery, truncateAddress } from '@/lib/formatters';
 import { useAuthStore } from '@/stores/auth';
 import MarketChart, { type SnapshotPoint } from '@/components/MarketChart.vue';
 
@@ -24,11 +24,13 @@ interface MarketIndicators {
 interface LinkedWallet {
   id: number;
   address: string;
+  label?: string | null;
   balance_wei: string;
   balance_very: string;
   block_number: number | null;
   is_stale: boolean;
   status_note: string | null;
+  cooling_off_until: string | null;
   last_synced_at: string | null;
 }
 
@@ -39,6 +41,7 @@ const snapshots = ref<SnapshotPoint[]>([]);
 const wallets = ref<LinkedWallet[]>([]);
 const syncing = ref(false);
 const errorMsg = ref('');
+let marketTimer: number | null = null;
 
 async function loadMarket(): Promise<void> {
   try {
@@ -84,6 +87,16 @@ async function switchWindow(next: '24h' | '7d'): Promise<void> {
 
 onMounted(async () => {
   await Promise.all([loadMarket(), loadWallets(), auth.isAuthenticated ? auth.fetchMe() : Promise.resolve()]);
+  marketTimer = window.setInterval(() => {
+    void loadMarket();
+  }, 30000);
+});
+
+onUnmounted(() => {
+  if (marketTimer !== null) {
+    window.clearInterval(marketTimer);
+    marketTimer = null;
+  }
 });
 </script>
 
@@ -99,7 +112,15 @@ onMounted(async () => {
           <span class="pill pill-emerald">Chain 4613</span>
         </div>
         <template v-if="auth.isAuthenticated && wallets.length > 0">
-          <div class="stat-value mono">{{ formatWeiToVery(wallets[0]?.balance_wei ?? '0') }} VERY</div>
+          <div class="stat-value mono wallet-balance" :title="`${wallets[0]?.balance_very ?? '0'} VERY`">
+            {{ formatWeiSummary(wallets[0]?.balance_wei ?? '0') }} VERY
+          </div>
+          <div
+            v-if="wallets[0]?.balance_very && formatWeiSummary(wallets[0]?.balance_wei ?? '0') === '< 0.000001'"
+            class="small muted mono wallet-exact"
+          >
+            {{ wallets[0].balance_very }} VERY
+          </div>
           <div class="row-between small muted">
             <span class="mono">{{ truncateAddress(wallets[0]?.address) }}</span>
             <button type="button" class="btn btn-secondary btn-sm" :disabled="syncing" @click="refreshPrimaryWallet">
@@ -108,7 +129,10 @@ onMounted(async () => {
             </button>
           </div>
           <div v-if="wallets[0]?.is_stale" class="pill pill-amber">
-            Stale Snapshot — RPC Fallback Shown
+            {{ wallets[0]?.status_note || 'Stale Snapshot — RPC Fallback Shown' }}
+          </div>
+          <div v-if="wallets[0]?.cooling_off_until && Date.parse(wallets[0].cooling_off_until) > Date.now()" class="small muted">
+            Cooldown until {{ formatIsoDate(wallets[0].cooling_off_until) }}
           </div>
         </template>
         <template v-else-if="auth.isAuthenticated">
@@ -136,7 +160,7 @@ onMounted(async () => {
         </div>
         <div class="row-between small muted">
           <span>VWAP: <strong class="mono">{{ indicators?.vwap_price_kobo ? formatKoboToNgn(indicators.vwap_price_kobo) : '—' }}</strong></span>
-          <span>Trades: <strong class="mono">{{ indicators?.trade_count ?? 0 }}</strong></span>
+          <span>Trades: <strong class="mono">{{ indicators?.trade_count ?? 0 }}</strong> ({{ formatWeiToVery(indicators?.total_volume_wei ?? '0') }} VERY)</span>
         </div>
       </div>
 
@@ -222,5 +246,17 @@ onMounted(async () => {
 .action-card:hover {
   transform: translateY(-2px);
   border-color: var(--accent-emerald-border);
+}
+
+.wallet-balance {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wallet-exact {
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 </style>

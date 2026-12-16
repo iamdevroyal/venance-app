@@ -1,50 +1,131 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
-import { ArrowLeft, KeyRound, ShieldCheck, Smartphone } from '@lucide/vue';
+import { onMounted, onUnmounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { Eye, EyeOff, KeyRound, ShieldCheck, Smartphone } from '@lucide/vue';
 import { ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
 
 const auth = useAuthStore();
+const route = useRoute();
 const router = useRouter();
 
-const mode = ref<'login' | 'otp-login' | 'register' | 'recover'>('login');
+type AuthMode = 'login' | 'otp-login' | 'register' | 'recover';
+
+const mode = ref<AuthMode>('login');
 
 const phone = ref('');
 const pin = ref('');
+const showPin = ref(false);
 const otpCode = ref('');
 const firstName = ref('');
+const middleName = ref('');
 const lastName = ref('');
 const recoveryEmail = ref('');
 const acceptedPolicies = ref(true);
 
 const busy = ref(false);
+const otpBusy = ref(false);
 const errorMsg = ref('');
 const infoMsg = ref('');
+const fieldErrors = ref<Record<string, string[]>>({});
+const otpCooldown = ref(0);
+const lockoutSeconds = ref(0);
+
+let timer: ReturnType<typeof setInterval> | null = null;
+
+function ensureTicker(): void {
+  if (timer !== null) return;
+  timer = setInterval(() => {
+    if (otpCooldown.value > 0) otpCooldown.value--;
+    if (lockoutSeconds.value > 0) lockoutSeconds.value--;
+    if (otpCooldown.value === 0 && lockoutSeconds.value === 0 && timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }, 1000);
+}
+
+onMounted(async () => {
+  await auth.fetchAuthConfig();
+  if (!auth.otpEnabled && (mode.value === 'otp-login' || mode.value === 'recover')) {
+    mode.value = 'login';
+  }
+});
+
+onUnmounted(() => {
+  if (timer !== null) {
+    clearInterval(timer);
+    timer = null;
+  }
+});
+
+function switchMode(next: AuthMode): void {
+  mode.value = next;
+  errorMsg.value = '';
+  infoMsg.value = '';
+  fieldErrors.value = {};
+}
+
+function fieldError(name: string): string {
+  return fieldErrors.value[name]?.[0] ?? '';
+}
+
+function applyApiError(err: unknown, fallback: string): void {
+  if (err instanceof ApiError) {
+    fieldErrors.value = err.errors;
+    errorMsg.value = err.firstDetail();
+    if (err.status === 429 && err.payload && typeof err.payload === 'object') {
+      const retry = (err.payload as Record<string, unknown>).retry_after_seconds;
+      if (typeof retry === 'number' && retry > 0) {
+        lockoutSeconds.value = retry;
+        ensureTicker();
+      }
+    }
+    return;
+  }
+
+  fieldErrors.value = {};
+  errorMsg.value = err instanceof Error ? err.message : fallback;
+}
+
+function resolveRedirect(): string {
+  const raw = typeof route.query.redirect === 'string' ? route.query.redirect : '';
+  return raw.startsWith('/') && !raw.startsWith('//') ? raw : '/';
+}
 
 async function sendOtp(purpose: 'register' | 'login' | 'recovery'): Promise<void> {
   errorMsg.value = '';
   infoMsg.value = '';
+  fieldErrors.value = {};
+  otpBusy.value = true;
+
   try {
     const res = await auth.requestOtp(phone.value, purpose);
     infoMsg.value = `${res.message} (Expires in ${res.expires_in_minutes} min)`;
+    otpCooldown.value = 60;
+    ensureTicker();
   } catch (err) {
-    errorMsg.value = err instanceof ApiError ? err.firstDetail() : err instanceof Error ? err.message : 'Unable to dispatch OTP.';
+    applyApiError(err, 'Unable to dispatch OTP.');
+  } finally {
+    otpBusy.value = false;
   }
 }
 
 async function handleSubmit(): Promise<void> {
   errorMsg.value = '';
   infoMsg.value = '';
+  fieldErrors.value = {};
   busy.value = true;
 
   try {
     if (mode.value === 'login') {
       await auth.login(phone.value, pin.value);
-      await router.push('/');
+      await auth.fetchMe();
+      await router.push(resolveRedirect());
     } else if (mode.value === 'otp-login') {
       await auth.loginWithOtp(phone.value, otpCode.value, pin.value);
-      await router.push('/');
+      await auth.fetchMe();
+      await router.push(resolveRedirect());
     } else if (mode.value === 'register') {
       if (!acceptedPolicies.value) {
         errorMsg.value = 'Please accept the Terms of Service, Privacy Policy, and Risk Disclosures.';
@@ -52,32 +133,37 @@ async function handleSubmit(): Promise<void> {
       }
       await auth.register({
         phone: phone.value,
-        otp_code: otpCode.value,
+        ...(auth.otpEnabled ? { otp_code: otpCode.value } : {}),
         pin: pin.value,
         first_name: firstName.value,
+        middle_name: middleName.value.trim() || undefined,
         last_name: lastName.value,
-        recovery_email: recoveryEmail.value || undefined,
+        recovery_email: recoveryEmail.value.trim() || undefined,
         consents: {
           tos_version: '2026.12.1',
           privacy_version: '2026.12.1',
           risk_disclosure_version: '2026.12.1',
         },
       });
-      await router.push('/');
+      await auth.fetchMe();
+      await router.push(resolveRedirect());
     } else {
       const res = await auth.recoverPin({
         phone: phone.value,
         otp_code: otpCode.value,
         new_pin: pin.value,
-        recovery_email: recoveryEmail.value || undefined,
+        recovery_email: recoveryEmail.value.trim() || undefined,
       });
-      infoMsg.value = res.message;
-      mode.value = 'login';
+      const cooldownMsg = res.recovery_cooldown_until
+        ? ` Sensitive wallet changes enter cooling-off until ${new Date(res.recovery_cooldown_until).toLocaleString()}.`
+        : '';
+      switchMode('login');
+      infoMsg.value = `${res.message}${cooldownMsg}`;
       otpCode.value = '';
       pin.value = '';
     }
   } catch (err) {
-    errorMsg.value = err instanceof ApiError ? err.firstDetail() : err instanceof Error ? err.message : 'Authentication request failed.';
+    applyApiError(err, 'Authentication request failed.');
   } finally {
     busy.value = false;
   }
@@ -86,47 +172,67 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <div class="auth-wrap">
-    <div style="margin-bottom: 0.75rem;">
-      <RouterLink to="/" class="small muted" style="display: inline-flex; align-items: center; gap: 0.35rem;">
-        <ArrowLeft :size="14" /> Back to Market Overview
-      </RouterLink>
-    </div>
-    <div class="glass-card auth-card stack">
-      <div class="row-between">
+    <div class="auth-brand row-between" style="margin-bottom: 0.85rem;">
+      <div style="display: flex; align-items: center; gap: 0.6rem;">
+        <span class="auth-logo">V</span>
         <div>
-          <span class="pill pill-emerald">Nigeria First • VeryChain Hub</span>
-          <h1 style="margin: 0.55rem 0 0.2rem; font-size: 1.5rem;">
-            {{
-              mode === 'login'
-                ? 'Welcome back to Venance'
-                : mode === 'otp-login'
-                  ? 'Sign in with Phone OTP'
-                  : mode === 'register'
-                    ? 'Create your Venance Account'
-                    : 'Reset Account PIN'
-            }}
-          </h1>
-          <p class="small muted" style="margin: 0;">
-            Non-custodial read-only VeryChain wallet tracking with verified NGN rails.
-          </p>
+          <div style="font-weight: 800; font-size: 1rem; line-height: 1.1;">Venance</div>
+          <div class="small muted" style="font-size: 0.72rem;">Nigeria VeryChain Hub</div>
         </div>
+      </div>
+      <span class="pill pill-cyan">Chain 4613</span>
+    </div>
+
+    <div class="glass-card auth-card stack">
+      <div>
+        <span class="pill pill-emerald">Nigeria First • VeryChain Hub</span>
+        <h1 style="margin: 0.55rem 0 0.2rem; font-size: 1.5rem;">
+          {{
+            mode === 'login'
+              ? 'Welcome back to Venance'
+              : mode === 'otp-login'
+                ? 'Sign in with Phone OTP'
+                : mode === 'register'
+                  ? 'Create your Venance Account'
+                  : 'Reset Account PIN'
+          }}
+        </h1>
+        <p class="small muted" style="margin: 0;">
+          Non-custodial read-only VeryChain wallet tracking with verified NGN rails.
+        </p>
       </div>
 
       <div class="tabs" style="width: 100%; overflow-x: auto;">
-        <button type="button" class="tab-btn" :class="{ active: mode === 'login' }" @click="mode = 'login'">
+        <button type="button" class="tab-btn" :class="{ active: mode === 'login' }" @click="switchMode('login')">
           PIN Login
         </button>
-        <button type="button" class="tab-btn" :class="{ active: mode === 'otp-login' }" @click="mode = 'otp-login'">
+        <button
+          v-if="auth.otpEnabled"
+          type="button"
+          class="tab-btn"
+          :class="{ active: mode === 'otp-login' }"
+          @click="switchMode('otp-login')"
+        >
           OTP Login
         </button>
-        <button type="button" class="tab-btn" :class="{ active: mode === 'register' }" @click="mode = 'register'">
+        <button type="button" class="tab-btn" :class="{ active: mode === 'register' }" @click="switchMode('register')">
           Register
         </button>
-        <button type="button" class="tab-btn" :class="{ active: mode === 'recover' }" @click="mode = 'recover'">
+        <button
+          v-if="auth.otpEnabled"
+          type="button"
+          class="tab-btn"
+          :class="{ active: mode === 'recover' }"
+          @click="switchMode('recover')"
+        >
           Recover PIN
         </button>
       </div>
 
+      <div v-if="lockoutSeconds > 0" class="alert alert-warning">
+        Too many failed PIN attempts. Retry in <strong class="mono">{{ lockoutSeconds }}s</strong>
+        <template v-if="auth.otpEnabled"> or switch to <strong>Recover PIN</strong></template>.
+      </div>
       <div v-if="errorMsg" class="alert alert-error">{{ errorMsg }}</div>
       <div v-if="infoMsg" class="alert alert-success">{{ infoMsg }}</div>
 
@@ -142,50 +248,70 @@ async function handleSubmit(): Promise<void> {
               required
             />
             <button
-              v-if="mode !== 'login'"
+              v-if="auth.otpEnabled && mode !== 'login'"
               type="button"
               class="btn btn-secondary btn-sm"
+              :disabled="otpBusy || otpCooldown > 0 || !phone.trim()"
               @click="sendOtp(mode === 'register' ? 'register' : mode === 'recover' ? 'recovery' : 'login')"
             >
               <Smartphone :size="14" />
-              <span>Send OTP</span>
+              <span>{{ otpCooldown > 0 ? `${otpCooldown}s` : otpBusy ? 'Sending...' : 'Send OTP' }}</span>
             </button>
           </div>
+          <span v-if="fieldError('phone')" class="field-err">{{ fieldError('phone') }}</span>
         </div>
 
-        <div v-if="mode !== 'login'" class="field">
+        <div v-if="auth.otpEnabled && mode !== 'login'" class="field">
           <label for="auth-otp">6-Digit SMS Verification Code</label>
-          <input id="auth-otp" v-model="otpCode" class="input mono" maxlength="6" placeholder="123456" required />
+          <input id="auth-otp" v-model="otpCode" class="input mono" inputmode="numeric" maxlength="6" placeholder="123456" required />
+          <span v-if="fieldError('otp_code')" class="field-err">{{ fieldError('otp_code') }}</span>
         </div>
 
-        <div v-if="mode === 'register'" class="grid-2">
+        <div v-if="mode === 'register'" class="grid-3">
           <div class="field">
-            <label for="auth-first">First Name (matches BVN/bank)</label>
+            <label for="auth-first">First Name</label>
             <input id="auth-first" v-model="firstName" class="input" required />
+            <span v-if="fieldError('first_name')" class="field-err">{{ fieldError('first_name') }}</span>
+          </div>
+          <div class="field">
+            <label for="auth-middle">Middle Name</label>
+            <input id="auth-middle" v-model="middleName" class="input" placeholder="Optional" />
           </div>
           <div class="field">
             <label for="auth-last">Last Name</label>
             <input id="auth-last" v-model="lastName" class="input" required />
+            <span v-if="fieldError('last_name')" class="field-err">{{ fieldError('last_name') }}</span>
           </div>
         </div>
 
         <div v-if="mode === 'register' || mode === 'recover'" class="field">
           <label for="auth-email">Recovery Email {{ mode === 'register' ? '(Optional)' : '(If configured)' }}</label>
           <input id="auth-email" v-model="recoveryEmail" type="email" class="input" placeholder="you@example.com" />
+          <span v-if="fieldError('recovery_email')" class="field-err">{{ fieldError('recovery_email') }}</span>
         </div>
 
         <div class="field">
           <label for="auth-pin">{{ mode === 'recover' ? 'New 6-Digit Security PIN' : '6-Digit Security PIN' }}</label>
-          <input
-            id="auth-pin"
-            v-model="pin"
-            type="password"
-            inputmode="numeric"
-            maxlength="6"
-            class="input mono"
-            placeholder="••••••"
-            required
-          />
+          <div class="phone-row">
+            <input
+              id="auth-pin"
+              v-model="pin"
+              :type="showPin ? 'text' : 'password'"
+              inputmode="numeric"
+              maxlength="6"
+              pattern="\d{6}"
+              class="input mono"
+              placeholder="••••••"
+              required
+            />
+            <button type="button" class="btn btn-secondary btn-sm" @click="showPin = !showPin" :aria-label="showPin ? 'Hide PIN' : 'Show PIN'">
+              <EyeOff v-if="showPin" :size="14" />
+              <Eye v-else :size="14" />
+            </button>
+          </div>
+          <span v-if="fieldError('pin') || fieldError('new_pin')" class="field-err">
+            {{ fieldError('pin') || fieldError('new_pin') }}
+          </span>
         </div>
 
         <label v-if="mode === 'register'" class="consent-row small muted">
@@ -193,7 +319,7 @@ async function handleSubmit(): Promise<void> {
           <span>I accept Venance Terms of Service, Privacy Notice, and Digital Asset Risk Disclosures (v2026.12.1).</span>
         </label>
 
-        <button type="submit" class="btn btn-primary" :disabled="busy">
+        <button type="submit" class="btn btn-primary" :disabled="busy || lockoutSeconds > 0">
           <KeyRound :size="16" />
           <span>{{ busy ? 'Processing...' : mode === 'register' ? 'Create Account' : mode === 'recover' ? 'Reset PIN' : 'Sign In' }}</span>
         </button>
@@ -210,8 +336,21 @@ async function handleSubmit(): Promise<void> {
 
 <style scoped>
 .auth-wrap {
+  width: 100%;
   max-width: 540px;
-  margin: 1.5rem auto;
+  margin: 0 auto;
+}
+
+.auth-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #10b981, #22d3ee);
+  color: #03150e;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
 }
 
 .phone-row {
@@ -223,5 +362,17 @@ async function handleSubmit(): Promise<void> {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
+}
+
+.field-err {
+  color: var(--accent-rose);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .phone-row {
+    flex-direction: column;
+  }
 }
 </style>

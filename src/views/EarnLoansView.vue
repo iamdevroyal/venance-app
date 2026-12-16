@@ -44,10 +44,22 @@ interface LoanItem {
   };
 }
 
+interface LoanTerms {
+  initial_ltv_bps: number;
+  margin_call_ltv_bps: number;
+  liquidation_ltv_bps: number;
+  base_apr_bps: number;
+  origination_fee_bps: number;
+  liquidation_penalty_bps: number;
+  cure_period_hours: number;
+}
+
 const auth = useAuthStore();
 const tab = ref<'earn' | 'loans'>('loans');
 const earnEnabled = ref(false);
 const loansEnabled = ref(false);
+const minKycTier = ref(2);
+const loanTerms = ref<LoanTerms | null>(null);
 
 const pools = ref<LendingPoolItem[]>([]);
 const positions = ref<EarnPositionItem[]>([]);
@@ -64,6 +76,7 @@ const loanPayoutId = ref<number | undefined>(undefined);
 const acceptLoanTerms = ref(false);
 const collateralTxHash = ref('');
 const repayAmountNgn = ref('5000');
+const repayPaymentRef = ref('');
 
 const busy = ref(false);
 const errorMsg = ref('');
@@ -71,12 +84,17 @@ const successMsg = ref('');
 
 async function loadAll(): Promise<void> {
   try {
-    const pRes = await apiRequest<{ earn_enabled: boolean; loans_enabled: boolean; pools: LendingPoolItem[] }>(
-      '/earn/pools',
-      { auth: false },
-    );
+    const pRes = await apiRequest<{
+      earn_enabled: boolean;
+      loans_enabled: boolean;
+      min_kyc_tier?: number;
+      loan_terms?: LoanTerms;
+      pools: LendingPoolItem[];
+    }>('/earn/pools', { auth: false });
     earnEnabled.value = pRes.earn_enabled;
     loansEnabled.value = pRes.loans_enabled;
+    if (typeof pRes.min_kyc_tier === 'number') minKycTier.value = pRes.min_kyc_tier;
+    if (pRes.loan_terms) loanTerms.value = pRes.loan_terms;
     pools.value = pRes.pools ?? [];
 
     if (auth.isAuthenticated) {
@@ -193,15 +211,41 @@ async function confirmCollateralTx(loanId: number): Promise<void> {
   }
 }
 
+async function initRepayPaystack(loanId: number): Promise<void> {
+  errorMsg.value = '';
+  successMsg.value = '';
+  busy.value = true;
+  try {
+    const res = await apiRequest<{ payment: { reference: string; authorization_url: string } }>(
+      `/loans/${loanId}/repay/initialize`,
+      {
+        method: 'POST',
+        body: { amount_ngn_kobo: parseNgnToKobo(repayAmountNgn.value) },
+      },
+    );
+    repayPaymentRef.value = res.payment.reference;
+    successMsg.value = `Paystack loan repayment initialized (Ref: ${res.payment.reference}). Complete checkout at ${res.payment.authorization_url}.`;
+  } catch (err) {
+    errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Repayment initialization failed.';
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function repayLoan(loanId: number): Promise<void> {
   errorMsg.value = '';
+  successMsg.value = '';
   busy.value = true;
   try {
     await apiRequest(`/loans/${loanId}/repay`, {
       method: 'POST',
       idempotencyKey: newIdempotencyKey('lonrep'),
-      body: { amount_ngn_kobo: parseNgnToKobo(repayAmountNgn.value) },
+      body: {
+        amount_ngn_kobo: parseNgnToKobo(repayAmountNgn.value),
+        payment_reference: repayPaymentRef.value.trim() || undefined,
+      },
     });
+    repayPaymentRef.value = '';
     successMsg.value = 'Repayment applied.';
     await loadAll();
   } catch (err) {
@@ -225,7 +269,7 @@ onMounted(loadAll);
           <Landmark :size="19" color="#fbbf24" /> Earn Pools &amp; Collateralized Borrowing
         </h1>
         <p class="small muted" style="margin: 0;">
-          Segregated pool &amp; vault custody addresses (never shared with P2P escrow). Requires KYC Tier 2+.
+          Segregated pool &amp; vault custody addresses (never shared with P2P escrow). Requires KYC Tier {{ minKycTier }}+.
         </p>
       </div>
       <div class="tabs">
@@ -238,11 +282,20 @@ onMounted(loadAll);
     <template v-if="tab === 'loans'">
       <div v-if="!loansEnabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
         <ShieldAlert :size="16" />
-        <span>Collateralized borrowing is currently gated off (`LOANS_ENABLED=false`) pending legal &amp; custody sign-off.</span>
+        <span>Collateralized VERY borrowing is launching soon once final regulatory and security reviews are complete.</span>
       </div>
 
       <section class="glass-card stack">
-        <h2 class="section-title">Apply for Over-Collateralized NGN Loan (50% Max Initial LTV)</h2>
+        <h2 class="section-title">
+          Apply for Over-Collateralized NGN Loan ({{ ((loanTerms?.initial_ltv_bps ?? 5000) / 100).toFixed(0) }}% Max Initial LTV)
+        </h2>
+        <div v-if="loanTerms" class="small muted">
+          Base APR: <strong class="mono">{{ (loanTerms.base_apr_bps / 100).toFixed(2) }}%</strong>
+          • Origination Fee: <strong class="mono">{{ (loanTerms.origination_fee_bps / 100).toFixed(2) }}%</strong>
+          • Margin Call: <strong class="mono">{{ (loanTerms.margin_call_ltv_bps / 100).toFixed(0) }}%</strong>
+          • Liquidation: <strong class="mono">{{ (loanTerms.liquidation_ltv_bps / 100).toFixed(0) }}%</strong>
+          ({{ loanTerms.cure_period_hours }}h cure window)
+        </div>
         <form class="stack" @submit.prevent="applyLoan">
           <div class="grid-3">
             <div class="field">
@@ -264,9 +317,14 @@ onMounted(loadAll);
           </div>
           <label class="small muted" style="display: flex; gap: 0.5rem; align-items: center;">
             <input v-model="acceptLoanTerms" type="checkbox" />
-            <span>I understand margin calls (65% LTV), 24h cure windows, and liquidation rules (75% LTV).</span>
+            <span>
+              I understand margin calls ({{ ((loanTerms?.margin_call_ltv_bps ?? 6500) / 100).toFixed(0) }}% LTV),
+              {{ loanTerms?.cure_period_hours ?? 24 }}h cure windows, and liquidation rules ({{ ((loanTerms?.liquidation_ltv_bps ?? 7500) / 100).toFixed(0) }}% LTV).
+            </span>
           </label>
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !auth.isAuthenticated">Apply for Loan</button>
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !auth.isAuthenticated || !loansEnabled">
+            Apply for Loan
+          </button>
         </form>
       </section>
 
@@ -291,9 +349,15 @@ onMounted(loadAll);
             <input v-model="collateralTxHash" class="input mono" style="max-width: 340px;" placeholder="0x... collateral tx hash" />
             <button type="button" class="btn btn-primary btn-sm" @click="confirmCollateralTx(loan.id)">Confirm Collateral</button>
           </div>
-          <div v-if="['active', 'margin_call'].includes(loan.status)" style="display: flex; gap: 0.5rem;">
-            <input v-model="repayAmountNgn" class="input mono" style="max-width: 180px;" placeholder="NGN" />
-            <button type="button" class="btn btn-secondary btn-sm" @click="repayLoan(loan.id)">Repay NGN</button>
+          <div v-if="['active', 'margin_call'].includes(loan.status)" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <input v-model="repayAmountNgn" class="input mono" style="flex: 1 1 120px; min-width: 0;" placeholder="NGN" />
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="initRepayPaystack(loan.id)">
+              1. Init Paystack
+            </button>
+            <input v-model="repayPaymentRef" class="input mono" style="flex: 1 1 180px; min-width: 0;" placeholder="Paystack ref (optional)" />
+            <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="repayLoan(loan.id)">
+              2. Repay NGN
+            </button>
           </div>
         </div>
       </section>
@@ -303,7 +367,7 @@ onMounted(loadAll);
     <template v-else>
       <div v-if="!earnEnabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
         <ShieldAlert :size="16" />
-        <span>VERY Earn pools are gated off (`EARN_ENABLED=false`) pending legal &amp; yield approval.</span>
+        <span>VERY Earn pools are launching soon once final regulatory and pool safety reviews are complete.</span>
       </div>
 
       <section v-for="pool in pools" :key="pool.id" class="glass-card stack">
@@ -321,9 +385,11 @@ onMounted(loadAll);
           <div class="box">Lock-up: <strong>{{ pool.lockup_days }} days</strong></div>
         </div>
         <form class="stack" @submit.prevent="initiateSupply(pool)">
-          <div style="display: flex; gap: 0.5rem;">
-            <input v-model="supplyWeiVery" class="input mono" style="max-width: 200px;" placeholder="VERY amount" required />
-            <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !auth.isAuthenticated">Supply VERY</button>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <input v-model="supplyWeiVery" class="input mono" style="flex: 1 1 160px; min-width: 0;" placeholder="VERY amount" required />
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !auth.isAuthenticated || !earnEnabled">
+              Supply VERY
+            </button>
           </div>
           <label class="small muted" style="display: flex; gap: 0.5rem;">
             <input v-model="acceptEarnTerms" type="checkbox" />
@@ -342,8 +408,8 @@ onMounted(loadAll);
           <div class="small muted">
             Expected Deposit: <span class="mono">{{ pos.expected_deposit_wei }} wei</span> • Principal: <strong class="mono">{{ formatWeiToVery(pos.principal_wei) }} VERY</strong>
           </div>
-          <div v-if="pos.status === 'awaiting_deposit'" style="display: flex; gap: 0.5rem;">
-            <input v-model="supplyTxHash" class="input mono" placeholder="0x... VeryChain tx hash" />
+          <div v-if="pos.status === 'awaiting_deposit'" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <input v-model="supplyTxHash" class="input mono" style="flex: 1 1 200px; min-width: 0;" placeholder="0x... VeryChain tx hash" />
             <button type="button" class="btn btn-primary btn-sm" @click="confirmSupplyTx(pos.id)">Confirm Deposit</button>
           </div>
           <div v-if="pos.status === 'active'">

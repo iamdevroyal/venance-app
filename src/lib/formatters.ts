@@ -32,6 +32,18 @@ export function formatWeiToVery(weiInput: string | number | null | undefined, ma
 }
 
 /**
+ * Compact headline display for VERY wei so tiny dust balances (e.g. 1 wei = 0.000000000000000001)
+ * never overflow dashboard summary cards.
+ */
+export function formatWeiSummary(weiInput: string | number | null | undefined): string {
+  const clean = normalizeIntegerString(weiInput);
+  const wei = BigInt(clean);
+  if (wei === 0n) return '0';
+  if (wei < 1_000_000_000_000n) return '< 0.000001';
+  return formatWeiToVery(clean, 6);
+}
+
+/**
  * Parse decimal VERY string (e.g. "12.5") into exact 18-decimal wei string.
  */
 export function parseVeryToWei(veryInput: string): string {

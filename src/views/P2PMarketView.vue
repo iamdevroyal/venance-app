@@ -15,8 +15,20 @@ interface AdItem {
   available_quantity_wei: string;
   min_order_wei: string;
   max_order_wei: string;
+  status?: 'active' | 'paused' | 'closed';
   terms: string | null;
   owner?: { id: number; kyc_tier: number };
+}
+
+interface OrderSummary {
+  id: number;
+  reference: string;
+  status: string;
+  very_seller_id: number;
+  very_buyer_id: number;
+  base_very_amount_wei: string;
+  fiat_amount_kobo: number;
+  created_at?: string | null;
 }
 
 interface PayoutAcc {
@@ -31,6 +43,8 @@ const router = useRouter();
 
 const sideFilter = ref<'all' | 'buy' | 'sell'>('all');
 const ads = ref<AdItem[]>([]);
+const myAds = ref<AdItem[]>([]);
+const myOrders = ref<OrderSummary[]>([]);
 const payoutAccounts = ref<PayoutAcc[]>([]);
 const linkedAddress = ref('');
 
@@ -60,11 +74,15 @@ async function loadData(): Promise<void> {
     ads.value = res.data ?? [];
 
     if (auth.isAuthenticated) {
-      const [pRes, wRes] = await Promise.all([
+      const [pRes, wRes, myAdsRes, myOrdersRes] = await Promise.all([
         apiRequest<{ payout_accounts: PayoutAcc[] }>('/payout-accounts'),
         apiRequest<{ wallets: Array<{ address: string }> }>('/wallets'),
+        apiRequest<{ advertisements: AdItem[] }>('/p2p/my-ads'),
+        apiRequest<{ orders: OrderSummary[] }>('/p2p/orders'),
       ]);
       payoutAccounts.value = pRes.payout_accounts ?? [];
+      myAds.value = myAdsRes.advertisements ?? [];
+      myOrders.value = myOrdersRes.orders ?? [];
       if (!adPayoutId.value && payoutAccounts.value[0]) {
         adPayoutId.value = payoutAccounts.value[0].id;
         orderPayoutId.value = payoutAccounts.value[0].id;
@@ -75,6 +93,9 @@ async function loadData(): Promise<void> {
           orderDestAddress.value = wRes.wallets[0].address;
         }
       }
+    } else {
+      myAds.value = [];
+      myOrders.value = [];
     }
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load P2P marketplace.';
@@ -125,6 +146,21 @@ async function submitOrder(): Promise<void> {
     await router.push(`/p2p/orders/${res.order.id}`);
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to initiate order.';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function updateAdStatus(adId: number, status: 'active' | 'paused' | 'closed'): Promise<void> {
+  errorMsg.value = '';
+  successMsg.value = '';
+  busy.value = true;
+  try {
+    await apiRequest(`/p2p/ads/${adId}/status`, { method: 'PATCH', body: { status } });
+    successMsg.value = `Advertisement #${adId} marked ${status}.`;
+    await loadData();
+  } catch (err) {
+    errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to update advertisement status.';
   } finally {
     busy.value = false;
   }
@@ -275,6 +311,7 @@ onMounted(loadData);
               <td>
                 <strong>Maker #{{ ad.user_id }}</strong>
                 <div class="small muted">KYC Tier {{ ad.owner?.kyc_tier ?? 1 }}</div>
+                <div v-if="ad.terms" class="small muted" style="max-width: 240px;">{{ ad.terms }}</div>
               </td>
               <td>
                 <span class="pill" :class="ad.side === 'sell' ? 'pill-emerald' : 'pill-cyan'">
@@ -285,7 +322,9 @@ onMounted(loadData);
               <td class="mono">{{ formatWeiToVery(ad.available_quantity_wei) }} VERY</td>
               <td class="mono small">{{ formatWeiToVery(ad.min_order_wei, 2) }} – {{ formatWeiToVery(ad.max_order_wei, 2) }}</td>
               <td>
+                <span v-if="auth.user?.id === ad.user_id" class="pill pill-cyan">Your Ad</span>
                 <button
+                  v-else
                   type="button"
                   class="btn btn-primary btn-sm"
                   :disabled="!auth.isAuthenticated"
@@ -304,5 +343,88 @@ onMounted(loadData);
         </table>
       </div>
     </section>
+
+    <!-- My Orders & My Posted Ads -->
+    <div v-if="auth.isAuthenticated" class="grid-2">
+      <section class="glass-card stack">
+        <div class="row-between">
+          <h2 class="section-title">My P2P Orders</h2>
+          <span class="small muted">{{ myOrders.length }} orders</span>
+        </div>
+        <div v-if="myOrders.length === 0" class="small muted">You have not initiated or received any P2P orders yet.</div>
+        <div v-for="o in myOrders" :key="o.id" class="row-between wallet-item">
+          <div>
+            <div class="mono" style="font-weight: 600;">{{ o.reference }}</div>
+            <div class="small muted">
+              {{ auth.user?.id === o.very_seller_id ? 'Selling' : 'Buying' }}
+              <strong class="mono">{{ formatWeiToVery(o.base_very_amount_wei) }} VERY</strong>
+              ↔ <strong class="mono">{{ formatKoboToNgn(o.fiat_amount_kobo) }}</strong>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 0.45rem;">
+            <span class="pill pill-cyan">{{ o.status }}</span>
+            <RouterLink :to="`/p2p/orders/${o.id}`" class="btn btn-secondary btn-sm">Room</RouterLink>
+          </div>
+        </div>
+      </section>
+
+      <section class="glass-card stack">
+        <div class="row-between">
+          <h2 class="section-title">My Advertisements</h2>
+          <span class="small muted">{{ myAds.length }} ads</span>
+        </div>
+        <div v-if="myAds.length === 0" class="small muted">You have not published any P2P advertisements yet.</div>
+        <div v-for="ad in myAds" :key="ad.id" class="row-between wallet-item">
+          <div>
+            <div>
+              <strong>#{{ ad.id }} {{ ad.side === 'sell' ? 'Sell VERY' : 'Buy VERY' }}</strong>
+              • <span class="mono">{{ formatKoboToNgn(ad.price_kobo_per_very) }}</span>
+            </div>
+            <div class="small muted">
+              Avail: <span class="mono">{{ formatWeiToVery(ad.available_quantity_wei) }} VERY</span>
+              • Status: <span class="mono">{{ ad.status ?? 'active' }}</span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+            <button
+              v-if="ad.status === 'active'"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="busy"
+              @click="updateAdStatus(ad.id, 'paused')"
+            >
+              Pause
+            </button>
+            <button
+              v-if="ad.status === 'paused'"
+              type="button"
+              class="btn btn-primary btn-sm"
+              :disabled="busy"
+              @click="updateAdStatus(ad.id, 'active')"
+            >
+              Resume
+            </button>
+            <button
+              v-if="ad.status !== 'closed'"
+              type="button"
+              class="btn btn-danger btn-sm"
+              :disabled="busy"
+              @click="updateAdStatus(ad.id, 'closed')"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.wallet-item {
+  padding: 0.7rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 11, 18, 0.65);
+}
+</style>
