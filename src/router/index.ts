@@ -8,6 +8,7 @@ import OrderDetailView from '@/views/OrderDetailView.vue';
 import SwapsView from '@/views/SwapsView.vue';
 import StoreView from '@/views/StoreView.vue';
 import EarnLoansView from '@/views/EarnLoansView.vue';
+import ProfileView from '@/views/ProfileView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -18,6 +19,7 @@ const router = createRouter({
     { path: '/store', name: 'store', component: StoreView },
     { path: '/earn', name: 'earn', component: EarnLoansView },
     { path: '/wallet', name: 'wallet', component: WalletsAndKycView, meta: { requiresAuth: true } },
+    { path: '/profile', name: 'profile', component: ProfileView, meta: { requiresAuth: true } },
     { path: '/p2p/orders/:id', name: 'p2p-order', component: OrderDetailView, meta: { requiresAuth: true } },
     { path: '/swaps', name: 'swaps', component: SwapsView, meta: { requiresAuth: true } },
   ],

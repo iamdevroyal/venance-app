@@ -10,6 +10,7 @@ import {
   Repeat,
   ShieldCheck,
   ShoppingBag,
+  UserCircle2,
   Wallet,
 } from '@lucide/vue';
 import { useAuthStore } from '@/stores/auth';
@@ -30,6 +31,7 @@ const navItems = computed(() => [
   { to: '/store', label: 'Store', icon: ShoppingBag },
   { to: '/earn', label: 'Earn & Loans', icon: Landmark },
   { to: '/wallet', label: 'Wallet & KYC', icon: Wallet },
+  { to: '/profile', label: 'Profile', icon: UserCircle2 },
 ]);
 
 onMounted(async () => {
@@ -85,7 +87,7 @@ async function handleLogout(): Promise<void> {
           </div>
 
           <template v-if="auth.isAuthenticated">
-            <RouterLink to="/wallet" class="pill pill-emerald">
+            <RouterLink to="/profile" class="pill pill-emerald">
               <ShieldCheck :size="14" />
               <span>KYC Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
             </RouterLink>
@@ -317,9 +319,10 @@ async function handleLogout(): Promise<void> {
     right: 0.6rem;
     bottom: 0.6rem;
     z-index: 50;
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 0.2rem;
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 0.25rem;
     padding: 0.42rem 0.42rem calc(0.42rem + env(safe-area-inset-bottom, 0px));
     border-radius: 20px;
     background: var(--bg-glass-strong);
@@ -329,8 +332,13 @@ async function handleLogout(): Promise<void> {
     box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
   }
 
+  .mobile-dock::-webkit-scrollbar {
+    display: none;
+  }
+
   .dock-link {
-    min-width: 0;
+    flex: 1 0 56px;
+    min-width: 56px;
     display: flex;
     flex-direction: column;
     align-items: center;

@@ -6,6 +6,7 @@ export interface CustomerProfile {
   first_name: string;
   middle_name: string | null;
   last_name: string;
+  date_of_birth?: string | null;
   country_code: string;
 }
 
@@ -220,6 +221,30 @@ export const useAuthStore = defineStore('auth', () => {
     return res.kyc_case;
   }
 
+  async function updateProfile(payload: {
+    first_name: string;
+    middle_name?: string | null;
+    last_name: string;
+    recovery_email?: string | null;
+    date_of_birth?: string | null;
+  }): Promise<CustomerUser> {
+    const res = await apiRequest<{ message: string; user: CustomerUser }>('/me', {
+      method: 'PATCH',
+      body: payload,
+    });
+    user.value = res.user;
+    localStorage.setItem(USER_KEY, JSON.stringify(res.user));
+    return res.user;
+  }
+
+  async function updatePin(payload: { current_pin: string; new_pin: string }): Promise<string> {
+    const res = await apiRequest<{ message: string }>('/me/pin', {
+      method: 'POST',
+      body: payload,
+    });
+    return res.message;
+  }
+
   async function logout(): Promise<void> {
     try {
       if (token.value) {
@@ -252,6 +277,8 @@ export const useAuthStore = defineStore('auth', () => {
     recoverPin,
     fetchMe,
     hydrateSession,
+    updateProfile,
+    updatePin,
     fetchKyc,
     submitKyc,
     logout,
