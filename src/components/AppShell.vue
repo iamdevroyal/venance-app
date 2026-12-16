@@ -1,0 +1,336 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import {
+  ArrowLeftRight,
+  Landmark,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Repeat,
+  ShieldCheck,
+  ShoppingBag,
+  Wallet,
+} from '@lucide/vue';
+import { useAuthStore } from '@/stores/auth';
+import { apiRequest } from '@/lib/api';
+import { formatKoboToNgn } from '@/lib/formatters';
+
+const auth = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+const tickerMedian = ref<number | null>(null);
+const tickerConfidence = ref<string>('insufficient');
+
+const navItems = computed(() => [
+  { to: '/', label: 'Overview', icon: LayoutDashboard },
+  { to: '/p2p', label: 'P2P', icon: Repeat },
+  { to: '/swaps', label: 'Swaps', icon: ArrowLeftRight },
+  { to: '/store', label: 'Store', icon: ShoppingBag },
+  { to: '/earn', label: 'Earn & Loans', icon: Landmark },
+  { to: '/wallet', label: 'Wallet & KYC', icon: Wallet },
+]);
+
+onMounted(async () => {
+  try {
+    const snap = await apiRequest<{ median_price_kobo: number | null; confidence_level: string }>(
+      '/market/indicators?window=24h',
+      { auth: false },
+    );
+    tickerMedian.value = snap.median_price_kobo;
+    tickerConfidence.value = snap.confidence_level;
+  } catch {
+    // Non-blocking ticker fetch
+  }
+});
+
+async function handleLogout(): Promise<void> {
+  await auth.logout();
+  await router.push('/auth');
+}
+</script>
+
+<template>
+  <div v-if="route.meta.hideChrome" class="auth-only-shell">
+    <slot />
+  </div>
+
+  <div v-else class="shell">
+    <!-- Detached Glassmorphic Top Header -->
+    <header class="top-header-wrap">
+      <div class="top-header">
+        <RouterLink to="/" class="brand">
+          <span class="brand-badge">V</span>
+          <div>
+            <span class="brand-name">Venance</span>
+            <span class="brand-sub">VeryChain Hub</span>
+          </div>
+        </RouterLink>
+
+        <div class="header-right">
+          <div class="pill pill-cyan ticker-pill" title="24h Market Median">
+            <span>VERY/NGN:</span>
+            <strong class="mono">{{ tickerMedian ? formatKoboToNgn(tickerMedian) : 'No trades' }}</strong>
+          </div>
+
+          <template v-if="auth.isAuthenticated">
+            <RouterLink to="/wallet" class="pill pill-emerald">
+              <ShieldCheck :size="14" />
+              <span>KYC Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
+            </RouterLink>
+            <button type="button" class="btn btn-secondary btn-sm" @click="handleLogout">
+              <LogOut :size="14" />
+              <span class="hide-xs">Sign Out</span>
+            </button>
+          </template>
+          <template v-else>
+            <RouterLink to="/auth" class="btn btn-primary btn-sm">
+              <LogIn :size="14" />
+              <span>Sign In</span>
+            </RouterLink>
+          </template>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Desktop Side Rail -->
+      <aside class="side-rail">
+        <nav class="rail-nav" aria-label="Main navigation">
+          <RouterLink
+            v-for="item in navItems"
+            :key="item.to"
+            :to="item.to"
+            class="rail-link"
+            :class="{ active: item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"
+          >
+            <component :is="item.icon" :size="18" />
+            <span>{{ item.label }}</span>
+          </RouterLink>
+        </nav>
+
+        <div class="rail-footer glass-card">
+          <div class="small muted">Chain ID <span class="mono">4613</span></div>
+          <div class="small muted">Read-only wallet custody. Never share private keys.</div>
+        </div>
+      </aside>
+
+      <!-- Main Route View -->
+      <main class="main-content">
+        <slot />
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Glass Navigation -->
+    <nav class="mobile-dock" aria-label="Mobile navigation">
+      <RouterLink
+        v-for="item in navItems"
+        :key="item.to"
+        :to="item.to"
+        class="dock-link"
+        :class="{ active: item.to === '/' ? route.path === '/' : route.path.startsWith(item.to) }"
+      >
+        <component :is="item.icon" :size="19" />
+        <span>{{ item.label === 'Earn & Loans' ? 'Earn' : item.label === 'Wallet & KYC' ? 'Wallet' : item.label }}</span>
+      </RouterLink>
+    </nav>
+  </div>
+</template>
+
+<style scoped>
+.auth-only-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem 1rem;
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 5rem;
+}
+
+.top-header-wrap {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 40;
+  padding: 0 1rem;
+  max-width: 1320px;
+  width: 100%;
+  margin: 0.75rem auto 0;
+}
+
+.top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 1rem;
+  border-radius: 999px;
+  background: var(--bg-glass-strong);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 var(--border-specular);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.brand-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #10b981, #22d3ee);
+  color: #03150e;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+}
+
+.brand-name {
+  display: block;
+  font-weight: 800;
+  font-size: 0.98rem;
+  line-height: 1.1;
+}
+
+.brand-sub {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.workspace {
+  max-width: 1320px;
+  width: 100%;
+  margin: 1.25rem auto 0;
+  padding: 0 1rem;
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.side-rail {
+  position: sticky;
+  top: 5.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 0.6rem;
+}
+
+.rail-link {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.68rem 0.85rem;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  transition: background 0.2s, color 0.2s;
+}
+
+.rail-link:hover {
+  color: var(--text-primary);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.rail-link.active {
+  background: var(--accent-emerald-soft);
+  color: var(--accent-emerald-bright);
+  border: 1px solid var(--accent-emerald-border);
+}
+
+.rail-footer {
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.main-content {
+  min-width: 0;
+}
+
+.mobile-dock {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .side-rail {
+    display: none;
+  }
+
+  .mobile-dock {
+    position: fixed;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding: 0.45rem;
+    border-radius: 20px;
+    background: var(--bg-glass-strong);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  }
+
+  .dock-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.35rem 0.2rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border-radius: 12px;
+  }
+
+  .dock-link.active {
+    color: var(--accent-emerald-bright);
+    background: var(--accent-emerald-soft);
+  }
+}
+
+@media (max-width: 560px) {
+  .ticker-pill,
+  .hide-xs {
+    display: none;
+  }
+}
+</style>
