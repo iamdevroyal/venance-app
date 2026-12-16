@@ -55,6 +55,7 @@ const paystackRef = ref('');
 const veryTxHash = ref('');
 
 const busy = ref(false);
+const pageLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
 
@@ -81,6 +82,8 @@ async function loadCatalogue(): Promise<void> {
     }
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load VERY Store.';
+  } finally {
+    pageLoading.value = false;
   }
 }
 
@@ -183,8 +186,8 @@ onMounted(loadCatalogue);
 
 <template>
   <div class="stack">
-    <div v-if="!storeEnabled" class="alert alert-warning">
-      VERY Store checkout is launching soon while we finalize merchant connections. You can browse available products below.
+    <div v-if="!pageLoading && !storeEnabled" class="alert alert-warning">
+      VERY Store checkout is launching soon. Browse available products below.
     </div>
     <div v-if="errorMsg" class="alert alert-error">{{ errorMsg }}</div>
     <div v-if="successMsg" class="alert alert-success">{{ successMsg }}</div>
@@ -193,9 +196,9 @@ onMounted(loadCatalogue);
     <div class="glass-card row-between">
       <div>
         <h1 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-          <ShoppingBag :size="19" color="#34d399" /> VERY Store — Airtime, Data &amp; Gift Cards
+          <ShoppingBag :size="19" color="#34d399" /> VERY Store
         </h1>
-        <p class="small muted" style="margin: 0;">Powered by Nigerian VAS aggregators with hybrid NGN (Paystack) or on-chain VERY checkout.</p>
+        <p class="small muted" style="margin: 0;">Airtime, mobile data &amp; gift cards via NGN or VERY.</p>
       </div>
       <div class="tabs">
         <button type="button" class="tab-btn" :class="{ active: catFilter === 'all' }" @click="catFilter = 'all'">All</button>
@@ -206,7 +209,13 @@ onMounted(loadCatalogue);
     </div>
 
     <!-- Product Cards -->
-    <div class="grid-3">
+    <div v-if="pageLoading" class="grid-3">
+      <div v-for="n in 3" :key="n" class="glass-card stack">
+        <div class="skeleton skeleton-line" />
+        <div class="skeleton skeleton-stat" />
+      </div>
+    </div>
+    <div v-else class="grid-3">
       <div v-for="p in filteredProducts" :key="p.id" class="glass-card stack" style="gap: 0.55rem;">
         <div class="row-between">
           <span class="pill pill-cyan">{{ p.category }}</span>

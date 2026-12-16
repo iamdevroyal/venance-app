@@ -61,10 +61,20 @@ async function handleLogout(): Promise<void> {
     <header class="top-header-wrap">
       <div class="top-header">
         <RouterLink to="/" class="brand">
-          <span class="brand-badge">V</span>
+          <svg class="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#0B131B" />
+            <rect x="2" y="2" width="60" height="60" rx="14" stroke="#1E3448" stroke-width="2" />
+            <path
+              d="M18 19L32 47L46 19"
+              stroke="#10B981"
+              stroke-width="5.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="32" cy="19" r="3.5" fill="#F59E0B" />
+          </svg>
           <div>
             <span class="brand-name">Venance</span>
-            <span class="brand-sub">VeryChain Hub</span>
           </div>
         </RouterLink>
 
@@ -111,8 +121,7 @@ async function handleLogout(): Promise<void> {
         </nav>
 
         <div class="rail-footer glass-card">
-          <div class="small muted">Chain ID <span class="mono">4613</span></div>
-          <div class="small muted">Read-only wallet custody. Never share private keys.</div>
+          <div class="small muted">VeryChain • <span class="mono">4613</span></div>
         </div>
       </aside>
 
@@ -201,6 +210,16 @@ async function handleLogout(): Promise<void> {
   font-weight: 800;
   font-size: 0.98rem;
   line-height: 1.1;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  transition: transform 0.25s var(--ease-spring);
+}
+
+.brand:hover .brand-mark {
+  transform: scale(1.06) rotate(-3deg);
 }
 
 .brand-sub {

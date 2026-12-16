@@ -414,3 +414,39 @@ td {
     font-size: 0.8rem;
   }
 }
+
+.skeleton {
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08) 25%,
+    rgba(148, 163, 184, 0.18) 50%,
+    rgba(148, 163, 184, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: venance-shimmer 1.35s infinite linear;
+}
+
+.skeleton-stat {
+  height: 2rem;
+  width: 68%;
+}
+
+.skeleton-line {
+  height: 0.9rem;
+  width: 100%;
+}
+
+.skeleton-sm {
+  height: 0.9rem;
+  width: 45%;
+}
+
+@keyframes venance-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}

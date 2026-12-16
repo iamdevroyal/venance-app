@@ -74,6 +74,7 @@ const idNumber = ref('');
 const dob = ref('');
 
 const busy = ref(false);
+const pageLoading = ref(true);
 const refreshingWalletId = ref<number | null>(null);
 const errorMsg = ref('');
 const successMsg = ref('');
@@ -84,6 +85,19 @@ const filteredBanks = computed(() => {
   return nigerianBanks.value.filter(
     (b) => b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q),
   );
+});
+
+watch(filteredBanks, (list) => {
+  if (selectedBankCode.value === 'custom' || list.length === 0) return;
+  const stillVisible = list.some((b) => b.code === selectedBankCode.value);
+  if (!stillVisible) {
+    const first = list[0];
+    if (first) {
+      selectedBankCode.value = first.code;
+      bankCode.value = first.code;
+      bankName.value = first.name;
+    }
+  }
 });
 
 function onBankSelectChange(): void {
@@ -177,6 +191,8 @@ async function loadAll(): Promise<void> {
     startWalletPolling(pollIntervalSeconds.value);
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load wallet and KYC records.';
+  } finally {
+    pageLoading.value = false;
   }
 }
 
@@ -288,7 +304,6 @@ async function resolveBankAccount(code: string, number: string): Promise<void> {
     if (seq !== resolveSeq) return;
     resolvedAccountSource.value = null;
     resolvedKycMatch.value = null;
-    accountName.value = '';
     resolveError.value = err instanceof ApiError ? err.firstDetail() : 'Could not verify bank account number.';
   } finally {
     if (seq === resolveSeq) {
@@ -365,24 +380,28 @@ onUnmounted(() => {
       <div class="row-between">
         <div>
           <h2 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-            <Wallet :size="18" color="#34d399" /> Read-Only VeryChain Wallets
+            <Wallet :size="18" color="#34d399" /> VeryChain Wallets
           </h2>
           <p class="small muted" style="margin: 0;">
-            Venance never requests private keys, seed phrases, or VeryWallet PINs. Auto-syncs every {{ pollIntervalSeconds }}s.
+            Read-only balance tracking • Syncs every {{ pollIntervalSeconds }}s
           </p>
         </div>
         <span class="pill pill-cyan">{{ changeCooldownHours }}h security cooldown</span>
       </div>
 
-      <div v-if="isCoolingOff(relinkCoolingOffUntil)" class="alert alert-warning small">
-        <strong>Security Cooling-Off Active:</strong> You recently changed or removed a wallet (or reset your PIN). Linking a new wallet is temporarily paused until
-        <strong class="mono">{{ formatIsoDate(relinkCoolingOffUntil) }}</strong>.
+      <div v-if="pageLoading" class="stack">
+        <div class="skeleton" style="height: 76px; width: 100%;" />
       </div>
-      <div v-else class="small muted">
-        Security notice: Removing a linked wallet activates a <strong>{{ changeCooldownHours }}-hour cooling-off period</strong> before another VeryChain address can be linked.
-      </div>
+      <template v-else>
+        <div v-if="isCoolingOff(relinkCoolingOffUntil)" class="alert alert-warning small">
+          <strong>Cooling-Off Active:</strong> Linking a new wallet unlocks at
+          <strong class="mono">{{ formatIsoDate(relinkCoolingOffUntil) }}</strong>.
+        </div>
+        <div v-else class="small muted">
+          Disconnecting a wallet triggers a <strong>{{ changeCooldownHours }}-hour cooling-off period</strong> before linking another.
+        </div>
 
-      <div v-if="wallets.length > 0" class="stack">
+        <div v-if="wallets.length > 0" class="stack">
         <div v-for="w in wallets" :key="w.id" class="wallet-row stack" style="gap: 0.45rem;">
           <div class="row-between" style="flex-wrap: wrap; gap: 0.75rem;">
             <div>
@@ -458,19 +477,22 @@ onUnmounted(() => {
           Link Wallet
         </button>
       </form>
+      </template>
     </section>
 
     <div class="grid-2">
       <!-- Verified Nigerian Payout Bank Accounts -->
       <section class="glass-card stack">
         <h2 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-          <Landmark :size="18" color="#22d3ee" /> Verified NGN Payout Accounts
+          <Landmark :size="18" color="#22d3ee" /> NGN Payout Accounts
         </h2>
         <p class="small muted" style="margin: 0;">
-          Account holder name must match your KYC profile name (direct P2P, Swap &amp; Loan payouts).
+          Account name must match your KYC profile.
         </p>
 
-        <div v-for="acc in payoutAccounts" :key="acc.id" class="wallet-row row-between">
+        <div v-if="pageLoading" class="skeleton" style="height: 58px; width: 100%;" />
+        <template v-else>
+          <div v-for="acc in payoutAccounts" :key="acc.id" class="wallet-row row-between">
           <div>
             <strong>{{ acc.bank_name }}</strong> (<span class="mono">{{ acc.bank_code }}</span>) • <span class="mono">{{ acc.account_number }}</span>
             <div class="small muted">{{ acc.verified_account_name || acc.account_name }}</div>
@@ -525,20 +547,30 @@ onUnmounted(() => {
           <div class="grid-2">
             <div class="field">
               <label>10-Digit NUBAN</label>
-              <input v-model="accountNumber" class="input mono" inputmode="numeric" maxlength="10" placeholder="0123456789" required />
+              <div style="display: flex; gap: 0.4rem;">
+                <input v-model="accountNumber" class="input mono" inputmode="numeric" maxlength="10" placeholder="0123456789" required />
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="resolvingAccount || accountNumber.length !== 10 || !bankCode.trim()"
+                  @click="resolveBankAccount(bankCode.trim(), accountNumber)"
+                >
+                  {{ resolvingAccount ? '...' : 'Verify' }}
+                </button>
+              </div>
             </div>
             <div class="field">
               <div class="row-between">
                 <label>Account Name</label>
-                <span v-if="resolvingAccount" class="small muted" style="font-size: 0.72rem;">Resolving via Paystack...</span>
+                <span v-if="resolvingAccount" class="small muted" style="font-size: 0.72rem;">Looking up...</span>
                 <span v-else-if="resolvedAccountSource === 'paystack'" class="pill pill-emerald" style="font-size: 0.68rem;">
-                  Paystack Prefilled
+                  Paystack Verified
                 </span>
               </div>
               <input
                 v-model="accountName"
                 class="input"
-                placeholder="Auto-fills on 10 digits or enter legal name"
+                placeholder="Auto-fills via Paystack"
                 :readonly="resolvedAccountSource === 'paystack'"
               />
             </div>
@@ -551,25 +583,26 @@ onUnmounted(() => {
             class="alert alert-warning small"
             style="padding: 0.55rem 0.75rem;"
           >
-            Account holder name does not appear to match your Venance KYC profile name. NGN payouts require your own bank account.
+            Account name does not match your Venance KYC profile name.
           </div>
           <div v-else-if="resolvedKycMatch === true" class="small" style="color: var(--accent-emerald-bright);">
-            Paystack resolved account name matches your KYC profile name.
+            Matches your KYC profile name.
           </div>
           <div v-else-if="resolveHint" class="small muted">{{ resolveHint }}</div>
           <button type="submit" class="btn btn-secondary btn-sm" :disabled="busy || resolvingAccount || Boolean(resolveError)">
-            Verify &amp; Save Bank Account
+            Save Bank Account
           </button>
         </form>
+        </template>
       </section>
 
       <!-- KYC Verification Tier 1-3 -->
       <section class="glass-card stack">
         <div class="row-between">
           <h2 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-            <ShieldCheck :size="18" color="#34d399" /> Nigerian KYC Verification
+            <ShieldCheck :size="18" color="#34d399" /> KYC Verification
           </h2>
-          <span class="pill pill-emerald">Current Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
+          <span class="pill pill-emerald">Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
         </div>
 
         <form class="stack" @submit.prevent="submitKycCase">

@@ -79,6 +79,7 @@ const repayAmountNgn = ref('5000');
 const repayPaymentRef = ref('');
 
 const busy = ref(false);
+const pageLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
 
@@ -112,6 +113,8 @@ async function loadAll(): Promise<void> {
     }
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to fetch Earn & Loans state.';
+  } finally {
+    pageLoading.value = false;
   }
 }
 
@@ -266,23 +269,28 @@ onMounted(loadAll);
     <div class="glass-card row-between">
       <div>
         <h1 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-          <Landmark :size="19" color="#fbbf24" /> Earn Pools &amp; Collateralized Borrowing
+          <Landmark :size="19" color="#fbbf24" /> Earn &amp; Borrowing
         </h1>
         <p class="small muted" style="margin: 0;">
-          Segregated pool &amp; vault custody addresses (never shared with P2P escrow). Requires KYC Tier {{ minKycTier }}+.
+          Yield pools &amp; NGN credit • KYC Tier {{ minKycTier }}+
         </p>
       </div>
       <div class="tabs">
-        <button type="button" class="tab-btn" :class="{ active: tab === 'loans' }" @click="tab = 'loans'">Collateral Loans (NGN)</button>
-        <button type="button" class="tab-btn" :class="{ active: tab === 'earn' }" @click="tab = 'earn'">VERY Earn Pools</button>
+        <button type="button" class="tab-btn" :class="{ active: tab === 'loans' }" @click="tab = 'loans'">Loans</button>
+        <button type="button" class="tab-btn" :class="{ active: tab === 'earn' }" @click="tab = 'earn'">Earn Pools</button>
       </div>
     </div>
 
+    <div v-if="pageLoading" class="glass-card stack">
+      <div class="skeleton skeleton-stat" />
+      <div class="skeleton skeleton-line" />
+    </div>
+
     <!-- Borrowing Tab -->
-    <template v-if="tab === 'loans'">
+    <template v-else-if="tab === 'loans'">
       <div v-if="!loansEnabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
         <ShieldAlert :size="16" />
-        <span>Collateralized VERY borrowing is launching soon once final regulatory and security reviews are complete.</span>
+        <span>Collateralized VERY borrowing is launching soon.</span>
       </div>
 
       <section class="glass-card stack">
@@ -367,7 +375,7 @@ onMounted(loadAll);
     <template v-else>
       <div v-if="!earnEnabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
         <ShieldAlert :size="16" />
-        <span>VERY Earn pools are launching soon once final regulatory and pool safety reviews are complete.</span>
+        <span>VERY Earn pools are launching soon.</span>
       </div>
 
       <section v-for="pool in pools" :key="pool.id" class="glass-card stack">

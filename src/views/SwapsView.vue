@@ -54,6 +54,7 @@ const nowMs = ref(Date.now());
 let clockTimer: number | null = null;
 
 const busy = ref(false);
+const pageLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
 
@@ -81,6 +82,8 @@ async function loadState(): Promise<void> {
     if (walRes.wallets?.[0]?.address && !destAddress.value) destAddress.value = walRes.wallets[0].address;
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load swap state.';
+  } finally {
+    pageLoading.value = false;
   }
 }
 
@@ -154,9 +157,9 @@ onUnmounted(() => {
     <div v-if="errorMsg" class="alert alert-error">{{ errorMsg }}</div>
     <div v-if="successMsg" class="alert alert-success">{{ successMsg }}</div>
 
-    <div v-if="swapInfo && !swapInfo.enabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
+    <div v-if="!pageLoading && swapInfo && !swapInfo.enabled" class="alert alert-warning" style="display: flex; gap: 0.5rem; align-items: center;">
       <ShieldAlert :size="16" />
-      <span>Instant Swaps are temporarily unavailable while liquidity rails are updated. You can trade VERY ↔ NGN right now on the P2P Marketplace.</span>
+      <span>Instant Swaps are temporarily unavailable. Use the P2P Marketplace to trade VERY ↔ NGN.</span>
     </div>
 
     <div class="grid-2">
@@ -164,12 +167,13 @@ onUnmounted(() => {
       <section class="glass-card stack">
         <div class="row-between">
           <h1 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-            <ArrowLeftRight :size="19" color="#22d3ee" /> Instant Swap (VERY ↔ NGN)
+            <ArrowLeftRight :size="19" color="#22d3ee" /> Instant Swap
           </h1>
-          <span class="pill pill-cyan">Platform Inventory Desk</span>
+          <span class="pill pill-cyan">VERY ↔ NGN</span>
         </div>
 
-        <div v-if="swapInfo" class="small muted row-between" style="flex-wrap: wrap; gap: 0.5rem;">
+        <div v-if="pageLoading" class="skeleton skeleton-line" />
+        <div v-else-if="swapInfo" class="small muted row-between" style="flex-wrap: wrap; gap: 0.5rem;">
           <span>
             Rate: <strong class="mono">{{ indicativeRate ? `${formatKoboToNgn(indicativeRate)}/VERY` : 'Market Indexed' }}</strong>
             • Fee: <strong class="mono">{{ (swapInfo.fee_bps / 100).toFixed(2) }}%</strong>

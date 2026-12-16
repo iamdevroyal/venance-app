@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Eye, EyeOff, KeyRound, ShieldCheck, Smartphone } from '@lucide/vue';
+import { Eye, EyeOff, KeyRound, Smartphone } from '@lucide/vue';
 import { ApiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth';
 
@@ -172,33 +172,45 @@ async function handleSubmit(): Promise<void> {
 
 <template>
   <div class="auth-wrap">
-    <div class="auth-brand row-between" style="margin-bottom: 0.85rem;">
-      <div style="display: flex; align-items: center; gap: 0.6rem;">
-        <span class="auth-logo">V</span>
-        <div>
-          <div style="font-weight: 800; font-size: 1rem; line-height: 1.1;">Venance</div>
-          <div class="small muted" style="font-size: 0.72rem;">Nigeria VeryChain Hub</div>
-        </div>
-      </div>
-      <span class="pill pill-cyan">Chain 4613</span>
+    <div class="auth-brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#0B131B" />
+            <rect x="2" y="2" width="60" height="60" rx="14" stroke="#1E3448" stroke-width="2" />
+            <path
+              d="M18 19L32 47L46 19"
+              stroke="#10B981"
+              stroke-width="5.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle cx="32" cy="19" r="3.5" fill="#F59E0B" />
+          </svg>
+          <div>
+            <span class="brand-name">Venance</span>
+          </div>
     </div>
 
     <div class="glass-card auth-card stack">
       <div>
-        <span class="pill pill-emerald">Nigeria First • VeryChain Hub</span>
-        <h1 style="margin: 0.55rem 0 0.2rem; font-size: 1.5rem;">
+        <h1 style="margin: 0 0 0.2rem; font-size: 1.45rem;">
           {{
             mode === 'login'
-              ? 'Welcome back to Venance'
+              ? 'Sign in'
               : mode === 'otp-login'
-                ? 'Sign in with Phone OTP'
+                ? 'OTP Sign in'
                 : mode === 'register'
-                  ? 'Create your Venance Account'
-                  : 'Reset Account PIN'
+                  ? 'Create account'
+                  : 'Reset PIN'
           }}
         </h1>
         <p class="small muted" style="margin: 0;">
-          Non-custodial read-only VeryChain wallet tracking with verified NGN rails.
+          {{
+            mode === 'register'
+              ? 'Set up your phone number and 6-digit security PIN.'
+              : mode === 'recover'
+                ? 'Reset your security PIN via SMS verification.'
+                : 'Enter your phone number and 6-digit PIN.'
+          }}
         </p>
       </div>
 
@@ -268,8 +280,8 @@ async function handleSubmit(): Promise<void> {
         </div>
 
         <template v-if="mode === 'register'">
-          <div class="alert alert-warning small" style="padding: 0.65rem 0.85rem;">
-            <strong>Legal Name Notice:</strong> Enter your exact legal name as printed on your Nigerian bank account and BVN/NIN — payouts and KYC verification require a name match.
+          <div class="alert alert-warning small" style="padding: 0.55rem 0.75rem;">
+            Use your legal name matching your Nigerian bank account and BVN/NIN for KYC payouts.
           </div>
           <div class="grid-3">
             <div class="field">
@@ -296,8 +308,8 @@ async function handleSubmit(): Promise<void> {
         </div>
 
         <div class="field">
-          <label for="auth-pin">{{ mode === 'recover' ? 'New 6-Digit Security PIN' : '6-Digit Security PIN' }}</label>
-          <div class="phone-row">
+          <label for="auth-pin">{{ mode === 'recover' ? 'New 6-Digit PIN' : '6-Digit PIN' }}</label>
+          <div class="pin-row">
             <input
               id="auth-pin"
               v-model="pin"
@@ -310,8 +322,8 @@ async function handleSubmit(): Promise<void> {
               required
             />
             <button type="button" class="btn btn-secondary btn-sm" @click="showPin = !showPin" :aria-label="showPin ? 'Hide PIN' : 'Show PIN'">
-              <EyeOff v-if="showPin" :size="14" />
-              <Eye v-else :size="14" />
+              <EyeOff v-if="showPin" :size="15" />
+              <Eye v-else :size="15" />
             </button>
           </div>
           <span v-if="fieldError('pin') || fieldError('new_pin')" class="field-err">
@@ -321,20 +333,14 @@ async function handleSubmit(): Promise<void> {
 
         <label v-if="mode === 'register'" class="consent-row small muted">
           <input v-model="acceptedPolicies" type="checkbox" />
-          <span>I accept Venance Terms of Service, Privacy Notice, and Digital Asset Risk Disclosures (v2026.12.1).</span>
+          <span>I accept the Terms of Service, Privacy Notice, and Risk Disclosures.</span>
         </label>
 
         <button type="submit" class="btn btn-primary" :disabled="busy || lockoutSeconds > 0">
           <KeyRound :size="16" />
-          <span>{{ busy ? 'Processing...' : mode === 'register' ? 'Create Account' : mode === 'recover' ? 'Reset PIN' : 'Sign In' }}</span>
+          <span>{{ busy ? 'Please wait...' : mode === 'register' ? 'Create Account' : mode === 'recover' ? 'Reset PIN' : 'Sign In' }}</span>
         </button>
       </form>
-
-      <div class="small muted row-between" style="border-top: 1px solid var(--border-subtle); padding-top: 0.75rem;">
-        <span style="display: inline-flex; align-items: center; gap: 0.35rem;">
-          <ShieldCheck :size="14" /> Protected by per-phone PIN lockout &amp; SMS DND OTP
-        </span>
-      </div>
     </div>
   </div>
 </template>
@@ -342,8 +348,16 @@ async function handleSubmit(): Promise<void> {
 <style scoped>
 .auth-wrap {
   width: 100%;
-  max-width: 540px;
+  max-width: 460px;
   margin: 0 auto;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
 }
 
 .auth-logo {
@@ -358,9 +372,32 @@ async function handleSubmit(): Promise<void> {
   font-size: 1.05rem;
 }
 
+.brand-name {
+  display: block;
+  font-weight: 800;
+  font-size: 0.98rem;
+  line-height: 1.1;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  transition: transform 0.25s var(--ease-spring);
+}
+
+.brand:hover .brand-mark {
+  transform: scale(1.06) rotate(-3deg);
+}
+
 .phone-row {
   display: flex;
   gap: 0.5rem;
+}
+
+.pin-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
 }
 
 .consent-row {

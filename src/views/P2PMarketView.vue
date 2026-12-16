@@ -64,6 +64,7 @@ const orderPayoutId = ref<number | undefined>(undefined);
 const quickOrderId = ref('');
 
 const busy = ref(false);
+const pageLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
 
@@ -99,6 +100,8 @@ async function loadData(): Promise<void> {
     }
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load P2P marketplace.';
+  } finally {
+    pageLoading.value = false;
   }
 }
 
@@ -183,10 +186,10 @@ onMounted(loadData);
     <div class="glass-card row-between">
       <div>
         <h1 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-          <Repeat :size="20" color="#34d399" /> VERY ↔ NGN P2P Marketplace
+          <Repeat :size="20" color="#34d399" /> P2P Marketplace
         </h1>
         <p class="small muted" style="margin: 0;">
-          Deterministic shared escrow with locked receiving addresses &amp; KYC name-matched NGN bank transfers.
+          Escrow-protected VERY ↔ NGN bank trading.
         </p>
       </div>
 
@@ -294,7 +297,11 @@ onMounted(loadData);
         <span class="small muted">{{ ads.length }} active offers</span>
       </div>
 
-      <div class="table-wrap">
+      <div v-if="pageLoading" class="stack">
+        <div class="skeleton" style="height: 44px; width: 100%;" />
+        <div class="skeleton" style="height: 44px; width: 100%;" />
+      </div>
+      <div v-else class="table-wrap">
         <table>
           <thead>
             <tr>
