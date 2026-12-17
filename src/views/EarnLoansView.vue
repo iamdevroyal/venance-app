@@ -434,13 +434,25 @@ onMounted(loadAll);
         <span>VERY Earn is launching soon once final approvals are enabled.</span>
       </div>
 
-      <section v-for="pool in pools" :key="pool.id" class="glass-card stack">
-        <div class="row-between" style="flex-wrap: wrap; gap: 0.5rem;">
-          <div>
-            <strong>{{ pool.name }}</strong>
-            <div class="small muted">Earn Pool Wallet: <span class="mono">{{ pool.pool_wallet_address }}</span></div>
+      <section v-for="pool in pools" :key="pool.id" class="glass-card stack pool-card">
+        <div class="pool-header">
+          <div class="pool-meta">
+            <strong class="pool-title">{{ pool.name }}</strong>
+            <div class="small muted pool-wallet-line">
+              <span>Earn Pool Wallet:</span>
+              <span class="mono addr-wrap">{{ pool.pool_wallet_address }}</span>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm copy-chip"
+                @click="copyValue(`pool-${pool.id}`, pool.pool_wallet_address)"
+              >
+                <Check v-if="copiedKey === `pool-${pool.id}`" :size="11" />
+                <Copy v-else :size="11" />
+                {{ copiedKey === `pool-${pool.id}` ? 'Copied' : 'Copy' }}
+              </button>
+            </div>
           </div>
-          <span class="pill pill-emerald">
+          <span class="pill pill-emerald" style="flex-shrink: 0;">
             Est. {{ (pool.current_indicative_apr_bps / 100).toFixed(2) }}% Yearly Yield
           </span>
         </div>
@@ -518,8 +530,8 @@ onMounted(loadAll);
           </div>
 
           <div v-if="pos.status === 'awaiting_deposit'" class="stack" style="gap: 0.5rem;">
-            <div class="small" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-              <span>Send exact <strong class="mono">{{ formatExactVeryForCopy(pos.expected_deposit_wei) }} VERY</strong> to <span class="mono">{{ pos.pool.pool_wallet_address }}</span></span>
+            <div class="small addr-wrap" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+              <span class="addr-wrap">Send exact <strong class="mono">{{ formatExactVeryForCopy(pos.expected_deposit_wei) }} VERY</strong> to <span class="mono addr-wrap">{{ pos.pool.pool_wallet_address }}</span></span>
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
@@ -544,7 +556,7 @@ onMounted(loadAll);
             </button>
           </div>
 
-          <div v-if="pos.withdrawal_tx_hash" class="small muted mono">
+          <div v-if="pos.withdrawal_tx_hash" class="small muted mono addr-wrap">
             Payout Tx: {{ pos.withdrawal_tx_hash }}
           </div>
         </div>
@@ -692,18 +704,18 @@ onMounted(loadAll);
             </div>
           </div>
 
-          <div v-if="loan.disbursement_reference" class="small muted mono">
+          <div v-if="loan.disbursement_reference" class="small muted mono addr-wrap">
             Bank Transfer Ref: {{ loan.disbursement_reference }}
           </div>
-          <div v-if="loan.collateral_position.release_tx_hash" class="small muted mono">
+          <div v-if="loan.collateral_position.release_tx_hash" class="small muted mono addr-wrap">
             Collateral Return Tx: {{ loan.collateral_position.release_tx_hash }}
           </div>
 
           <div v-if="loan.status === 'awaiting_collateral'" class="stack" style="gap: 0.5rem;">
-            <div class="small" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-              <span>
+            <div class="small addr-wrap" style="display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+              <span class="addr-wrap">
                 Send exact <strong class="mono">{{ formatExactVeryForCopy(loan.collateral_position.expected_deposit_wei) }} VERY</strong>
-                to Vault <span class="mono">{{ loan.collateral_position.vault_address }}</span>
+                to Vault <span class="mono addr-wrap">{{ loan.collateral_position.vault_address }}</span>
               </span>
               <button
                 type="button"
@@ -779,11 +791,64 @@ onMounted(loadAll);
 </template>
 
 <style scoped>
+.pool-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.pool-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.pool-meta {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.pool-title {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.pool-wallet-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.addr-wrap {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.copy-chip {
+  padding: 0.16rem 0.48rem;
+  font-size: 0.72rem;
+  border-radius: 8px;
+}
+
 .box {
   padding: 0.75rem;
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: rgba(7, 11, 18, 0.65);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .modal-backdrop {
