@@ -62,7 +62,7 @@ async function handleLogout(): Promise<void> {
     <!-- Detached Glassmorphic Top Header -->
     <header class="top-header-wrap">
       <div class="top-header">
-        <RouterLink to="/" class="brand">
+        <RouterLink to="/" class="brand" aria-label="Venance Home" title="Venance">
           <svg class="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="#0B131B" />
             <rect x="2" y="2" width="60" height="60" rx="14" stroke="#1E3448" stroke-width="2" />
@@ -75,9 +75,6 @@ async function handleLogout(): Promise<void> {
             />
             <circle cx="32" cy="19" r="3.5" fill="#F59E0B" />
           </svg>
-          <div>
-            <span class="brand-name">Venance</span>
-          </div>
         </RouterLink>
 
         <div class="header-right">
@@ -190,9 +187,10 @@ async function handleLogout(): Promise<void> {
 }
 
 .brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .brand-badge {
@@ -233,8 +231,10 @@ async function handleLogout(): Promise<void> {
 .header-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .workspace {
@@ -371,8 +371,13 @@ async function handleLogout(): Promise<void> {
   }
 
   .top-header {
-    padding: 0.55rem 0.75rem;
+    padding: 0.5rem 0.75rem;
     border-radius: 20px;
+    gap: 0.5rem;
+  }
+
+  .ticker-pill {
+    display: none;
   }
 
   .workspace {
@@ -383,7 +388,6 @@ async function handleLogout(): Promise<void> {
 }
 
 @media (max-width: 560px) {
-  .ticker-pill,
   .hide-xs {
     display: none;
   }
