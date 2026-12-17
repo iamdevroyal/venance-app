@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { Plus, Repeat, ArrowRight } from '@lucide/vue';
+import { computed, onMounted, ref } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
+import { Plus, Repeat, ArrowRight, AlertTriangle } from '@lucide/vue';
 import { ApiError, apiRequest } from '@/lib/api';
-import { formatKoboToNgn, formatWeiToVery, parseNgnToKobo, parseVeryToWei } from '@/lib/formatters';
+import { formatKoboToNgn, formatWeiSummary, formatWeiToVery, parseNgnToKobo, parseVeryToWei } from '@/lib/formatters';
 import { useAuthStore } from '@/stores/auth';
 
 interface AdItem {
@@ -47,6 +47,7 @@ const myAds = ref<AdItem[]>([]);
 const myOrders = ref<OrderSummary[]>([]);
 const payoutAccounts = ref<PayoutAcc[]>([]);
 const linkedAddress = ref('');
+const walletBalanceWei = ref('0');
 
 const showCreateAd = ref(false);
 const adSide = ref<'sell' | 'buy'>('sell');
@@ -61,12 +62,24 @@ const selectedAd = ref<AdItem | null>(null);
 const orderAmountVery = ref('10');
 const orderDestAddress = ref('');
 const orderPayoutId = ref<number | undefined>(undefined);
-const quickOrderId = ref('');
+const quickOrderRef = ref('');
 
 const busy = ref(false);
 const pageLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
+
+const hasLinkedWallet = computed(() => linkedAddress.value !== '');
+const walletBalanceDisplay = computed(() => formatWeiSummary(walletBalanceWei.value));
+const sellExceedsWalletBalance = computed(() => {
+  if (adSide.value !== 'sell' || !hasLinkedWallet.value) return false;
+  try {
+    const reqWei = BigInt(parseVeryToWei(adTotalVery.value || '0'));
+    return reqWei > BigInt(walletBalanceWei.value || '0');
+  } catch {
+    return false;
+  }
+});
 
 async function loadData(): Promise<void> {
   try {
@@ -77,7 +90,7 @@ async function loadData(): Promise<void> {
     if (auth.isAuthenticated) {
       const [pRes, wRes, myAdsRes, myOrdersRes] = await Promise.all([
         apiRequest<{ payout_accounts: PayoutAcc[] }>('/payout-accounts'),
-        apiRequest<{ wallets: Array<{ address: string }> }>('/wallets'),
+        apiRequest<{ wallets: Array<{ address: string; balance_wei?: string }> }>('/wallets'),
         apiRequest<{ advertisements: AdItem[] }>('/p2p/my-ads'),
         apiRequest<{ orders: OrderSummary[] }>('/p2p/orders'),
       ]);
@@ -90,9 +103,13 @@ async function loadData(): Promise<void> {
       }
       if (wRes.wallets?.[0]?.address) {
         linkedAddress.value = wRes.wallets[0].address;
+        walletBalanceWei.value = wRes.wallets[0].balance_wei ?? '0';
         if (!orderDestAddress.value) {
           orderDestAddress.value = wRes.wallets[0].address;
         }
+      } else {
+        linkedAddress.value = '';
+        walletBalanceWei.value = '0';
       }
     } else {
       myAds.value = [];
@@ -108,6 +125,14 @@ async function loadData(): Promise<void> {
 async function createAd(): Promise<void> {
   errorMsg.value = '';
   successMsg.value = '';
+  if (!hasLinkedWallet.value) {
+    errorMsg.value = 'Link your VeryChain wallet in Wallet first before posting an ad.';
+    return;
+  }
+  if (sellExceedsWalletBalance.value) {
+    errorMsg.value = `Quantity exceeds your linked wallet balance (${walletBalanceDisplay.value} VERY).`;
+    return;
+  }
   busy.value = true;
   try {
     await apiRequest('/p2p/ads', {
@@ -137,7 +162,7 @@ async function submitOrder(): Promise<void> {
   errorMsg.value = '';
   busy.value = true;
   try {
-    const res = await apiRequest<{ order: { id: number } }>('/p2p/orders', {
+    const res = await apiRequest<{ order: { id: number; reference: string } }>('/p2p/orders', {
       method: 'POST',
       body: {
         advertisement_id: selectedAd.value.id,
@@ -146,7 +171,7 @@ async function submitOrder(): Promise<void> {
         payout_account_id: selectedAd.value.side === 'buy' ? orderPayoutId.value : undefined,
       },
     });
-    await router.push(`/p2p/orders/${res.order.id}`);
+    await router.push(`/p2p/orders/${res.order.reference || res.order.id}`);
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to initiate order.';
   } finally {
@@ -170,8 +195,9 @@ async function updateAdStatus(adId: number, status: 'active' | 'paused' | 'close
 }
 
 async function openQuickOrder(): Promise<void> {
-  if (!quickOrderId.value.trim()) return;
-  await router.push(`/p2p/orders/${quickOrderId.value.trim()}`);
+  const clean = quickOrderRef.value.trim();
+  if (!clean) return;
+  await router.push(`/p2p/orders/${encodeURIComponent(clean)}`);
 }
 
 onMounted(loadData);
@@ -195,13 +221,31 @@ onMounted(loadData);
 
       <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
         <div style="display: flex; gap: 0.35rem;">
-          <input v-model="quickOrderId" class="input mono" style="width: 120px; padding: 0.4rem 0.65rem;" placeholder="Order ID" />
+          <input v-model="quickOrderRef" class="input mono" style="width: 170px; padding: 0.4rem 0.65rem;" placeholder="Order Ref (e.g. VN-...)" />
           <button type="button" class="btn btn-secondary btn-sm" @click="openQuickOrder">Open Room</button>
         </div>
-        <button v-if="auth.isAuthenticated" type="button" class="btn btn-primary btn-sm" @click="showCreateAd = !showCreateAd">
+        <button
+          v-if="auth.isAuthenticated"
+          type="button"
+          class="btn btn-primary btn-sm"
+          :disabled="!hasLinkedWallet && !showCreateAd"
+          @click="showCreateAd = !showCreateAd"
+        >
           <Plus :size="15" /> {{ showCreateAd ? 'Close Form' : 'Post Ad' }}
         </button>
       </div>
+    </div>
+
+    <div
+      v-if="auth.isAuthenticated && !pageLoading && !hasLinkedWallet"
+      class="alert alert-warning row-between"
+      style="gap: 0.75rem;"
+    >
+      <div style="display: flex; align-items: center; gap: 0.5rem;">
+        <AlertTriangle :size="16" />
+        <span>Link a VeryChain wallet address before posting P2P ads or opening trade orders.</span>
+      </div>
+      <RouterLink to="/wallet" class="btn btn-secondary btn-sm">Link Wallet</RouterLink>
     </div>
 
     <!-- Create Advertisement Panel -->
@@ -223,6 +267,12 @@ onMounted(loadData);
           <div class="field">
             <label>Total Quantity (VERY)</label>
             <input v-model="adTotalVery" class="input mono" required />
+            <div v-if="adSide === 'sell'" class="small muted" style="margin-top: 0.25rem;">
+              Wallet balance: <strong class="mono">{{ walletBalanceDisplay }} VERY</strong>
+              <span v-if="sellExceedsWalletBalance" style="color: var(--accent-rose); font-weight: 600;">
+                • Exceeds balance
+              </span>
+            </div>
           </div>
         </div>
         <div class="grid-3">
@@ -334,7 +384,7 @@ onMounted(loadData);
                   v-else
                   type="button"
                   class="btn btn-primary btn-sm"
-                  :disabled="!auth.isAuthenticated"
+                  :disabled="!auth.isAuthenticated || !hasLinkedWallet"
                   @click="selectedAd = ad"
                 >
                   Trade
@@ -370,7 +420,7 @@ onMounted(loadData);
           </div>
           <div style="display: flex; align-items: center; gap: 0.45rem;">
             <span class="pill pill-cyan">{{ o.status }}</span>
-            <RouterLink :to="`/p2p/orders/${o.id}`" class="btn btn-secondary btn-sm">Room</RouterLink>
+            <RouterLink :to="`/p2p/orders/${o.reference}`" class="btn btn-secondary btn-sm">Room</RouterLink>
           </div>
         </div>
       </section>

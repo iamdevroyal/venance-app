@@ -27,11 +27,11 @@ const tickerConfidence = ref<string>('insufficient');
 const navItems = computed(() => [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
   { to: '/p2p', label: 'P2P', icon: Repeat },
+  { to: '/earn', label: 'Earn', icon: Landmark },
+  { to: '/wallet', label: 'Wallet', icon: Wallet },
+  { to: '/profile', label: 'Profile', icon: UserCircle2 },
   { to: '/swaps', label: 'Swaps', icon: ArrowLeftRight },
   { to: '/store', label: 'Store', icon: ShoppingBag },
-  { to: '/earn', label: 'Earn & Loans', icon: Landmark },
-  { to: '/wallet', label: 'Wallet & KYC', icon: Wallet },
-  { to: '/profile', label: 'Profile', icon: UserCircle2 },
 ]);
 
 onMounted(async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { RefreshCw, Send, ShieldAlert, ShieldCheck } from '@lucide/vue';
+import { Copy, RefreshCw, Send, ShieldAlert, ShieldCheck } from '@lucide/vue';
 import { ApiError, apiRequest } from '@/lib/api';
 import { formatIsoDate, formatKoboToNgn, formatWeiToVery, newIdempotencyKey } from '@/lib/formatters';
 import { useAuthStore } from '@/stores/auth';
@@ -178,6 +178,11 @@ async function openDispute(): Promise<void> {
   }
 }
 
+function copyRef(text: string): void {
+  void navigator.clipboard?.writeText(text);
+  successMsg.value = `Copied ${text}`;
+}
+
 onMounted(async () => {
   await loadOrder();
   pollTimer = window.setInterval(() => {
@@ -203,7 +208,12 @@ onUnmounted(() => {
     <section v-if="order" class="glass-card stack">
       <div class="row-between">
         <div>
-          <span class="mono small muted">{{ order.reference }}</span>
+          <div style="display: flex; align-items: center; gap: 0.4rem;">
+            <span class="mono small muted">{{ order.reference }}</span>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 0.15rem 0.4rem;" @click="copyRef(order.reference)">
+              <Copy :size="12" />
+            </button>
+          </div>
           <h1 class="section-title" style="margin: 0.2rem 0 0;">
             {{ formatWeiToVery(order.base_very_amount_wei) }} VERY ↔ {{ formatKoboToNgn(order.fiat_amount_kobo) }}
           </h1>

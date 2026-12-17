@@ -10,9 +10,15 @@ const auth = useAuthStore();
 const pageLoading = ref(true);
 const busyProfile = ref(false);
 const busyPin = ref(false);
+const busyKyc = ref(false);
 const errorMsg = ref('');
 const successMsg = ref('');
 const fieldErrors = ref<Record<string, string[]>>({});
+
+const kycTier = ref<1 | 2 | 3>(1);
+const idType = ref<'bvn' | 'nin'>('bvn');
+const idNumber = ref('');
+const kycDob = ref('');
 
 const firstName = ref('');
 const middleName = ref('');
@@ -33,6 +39,9 @@ function syncFormFromStore(): void {
   lastName.value = u.profile?.last_name ?? '';
   recoveryEmail.value = u.recovery_email ?? '';
   dateOfBirth.value = u.profile?.date_of_birth ?? '';
+  if (!kycDob.value && u.profile?.date_of_birth) {
+    kycDob.value = u.profile.date_of_birth;
+  }
 }
 
 function fieldError(name: string): string {
@@ -41,7 +50,7 @@ function fieldError(name: string): string {
 
 async function loadProfile(): Promise<void> {
   try {
-    await auth.fetchMe();
+    await Promise.all([auth.fetchMe(), auth.fetchKyc()]);
     syncFormFromStore();
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Unable to load profile details.';
@@ -107,6 +116,27 @@ async function savePin(): Promise<void> {
     }
   } finally {
     busyPin.value = false;
+  }
+}
+
+async function submitKycCase(): Promise<void> {
+  errorMsg.value = '';
+  successMsg.value = '';
+  busyKyc.value = true;
+  try {
+    await auth.submitKyc({
+      target_tier: kycTier.value,
+      id_type: idType.value,
+      id_number: idNumber.value.trim(),
+      date_of_birth: kycDob.value || dateOfBirth.value || undefined,
+    });
+    await auth.fetchMe();
+    idNumber.value = '';
+    successMsg.value = 'KYC verification submitted for compliance review.';
+  } catch (err) {
+    errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'KYC submission failed.';
+  } finally {
+    busyKyc.value = false;
   }
 }
 
@@ -268,6 +298,90 @@ onMounted(loadProfile);
           </div>
         </section>
       </div>
+
+      <!-- KYC Verification Tier 1-3 -->
+      <section class="glass-card stack">
+        <div class="row-between">
+          <div>
+            <h2 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
+              <ShieldCheck :size="18" color="#34d399" /> Identity Verification (KYC)
+            </h2>
+            <p class="small muted" style="margin: 0.2rem 0 0;">
+              Verify your BVN or NIN to unlock VERY Earn, Collateral Borrowing, and higher trading limits.
+            </p>
+          </div>
+          <span class="pill pill-emerald">Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
+        </div>
+
+        <form class="stack" @submit.prevent="submitKycCase">
+          <div class="grid-2">
+            <div class="field">
+              <label>Target Tier</label>
+              <select v-model.number="kycTier" class="select">
+                <option :value="1">Tier 1 (Earn, Borrowing &amp; P2P)</option>
+                <option :value="2">Tier 2 (Higher Daily Limits)</option>
+                <option :value="3">Tier 3 (Maximum Limits)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>ID Type</label>
+              <select v-model="idType" class="select">
+                <option value="bvn">BVN (11 digits)</option>
+                <option value="nin">NIN (11 digits)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>11-Digit BVN / NIN</label>
+              <input
+                v-model="idNumber"
+                class="input mono"
+                inputmode="numeric"
+                maxlength="11"
+                placeholder="12345678901"
+                required
+              />
+            </div>
+            <div class="field">
+              <label>Date of Birth</label>
+              <input v-model="kycDob" type="date" class="input" />
+            </div>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="busyKyc">
+              {{ busyKyc ? 'Submitting...' : 'Submit KYC Verification' }}
+            </button>
+          </div>
+        </form>
+
+        <div v-if="auth.kycCases.length > 0" class="stack" style="gap: 0.45rem;">
+          <div class="small muted">KYC Verification History</div>
+          <div
+            v-for="c in auth.kycCases"
+            :key="c.id"
+            class="small stack"
+            style="gap: 0.3rem; padding: 0.75rem; border-radius: 12px; border: 1px solid var(--border-subtle); background: rgba(7, 11, 18, 0.65);"
+          >
+            <div class="row-between">
+              <span>Tier {{ c.target_tier }} • {{ formatIsoDate(c.created_at) }}</span>
+              <span
+                class="pill"
+                :class="
+                  c.status === 'approved'
+                    ? 'pill-emerald'
+                    : c.status === 'rejected'
+                      ? 'pill-rose'
+                      : 'pill-amber'
+                "
+              >
+                {{ c.status }}
+              </span>
+            </div>
+            <div v-if="c.review_notes" class="muted">{{ c.review_notes }}</div>
+          </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>

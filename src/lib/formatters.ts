@@ -31,6 +31,16 @@ export function formatWeiToVery(weiInput: string | number | null | undefined, ma
   return `${whole.toLocaleString('en-US')}.${paddedFrac}`;
 }
 
+export function formatExactVeryForCopy(weiInput: string | number | null | undefined): string {
+  const clean = normalizeIntegerString(weiInput);
+  const wei = BigInt(clean);
+  const whole = wei / WEI_BASE;
+  const frac = wei % WEI_BASE;
+  if (frac === 0n) return whole.toString();
+  const padded = frac.toString().padStart(WEI_DECIMALS, '0').replace(/0+$/, '');
+  return padded ? `${whole.toString()}.${padded}` : whole.toString();
+}
+
 /**
  * Compact headline display for VERY wei so tiny dust balances (e.g. 1 wei = 0.000000000000000001)
  * never overflow dashboard summary cards.

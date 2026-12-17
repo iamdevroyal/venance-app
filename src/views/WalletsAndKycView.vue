@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import { RefreshCw, ShieldCheck, Trash2, Wallet, Landmark } from '@lucide/vue';
 import { ApiError, apiRequest } from '@/lib/api';
 import { formatIsoDate, formatWeiSummary } from '@/lib/formatters';
@@ -67,11 +68,6 @@ const resolvedKycMatch = ref<boolean | null>(null);
 const resolveHint = ref('');
 const resolveError = ref('');
 let resolveSeq = 0;
-
-const kycTier = ref<1 | 2 | 3>(2);
-const idType = ref<'bvn' | 'nin'>('bvn');
-const idNumber = ref('');
-const dob = ref('');
 
 const busy = ref(false);
 const pageLoading = ref(true);
@@ -165,7 +161,6 @@ async function loadAll(): Promise<void> {
         banks: [] as NigerianBank[],
         source: 'fallback',
       })),
-      auth.fetchKyc(),
     ]);
     wallets.value = wRes.wallets ?? [];
     relinkCoolingOffUntil.value = wRes.relink_cooling_off_until ?? null;
@@ -335,27 +330,6 @@ async function addPayoutAccount(): Promise<void> {
     await loadAll();
   } catch (err) {
     errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'Payout account verification failed.';
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function submitKycCase(): Promise<void> {
-  errorMsg.value = '';
-  successMsg.value = '';
-  busy.value = true;
-  try {
-    await auth.submitKyc({
-      target_tier: kycTier.value,
-      id_type: idType.value,
-      id_number: idNumber.value.trim(),
-      date_of_birth: dob.value || undefined,
-    });
-    await auth.fetchMe();
-    idNumber.value = '';
-    successMsg.value = 'KYC verification case submitted for compliance review.';
-  } catch (err) {
-    errorMsg.value = err instanceof ApiError ? err.firstDetail() : 'KYC submission failed.';
   } finally {
     busy.value = false;
   }
@@ -595,60 +569,19 @@ onUnmounted(() => {
         </form>
         </template>
       </section>
+    </div>
 
-      <!-- KYC Verification Tier 1-3 -->
-      <section class="glass-card stack">
-        <div class="row-between">
-          <h2 class="section-title" style="display: flex; align-items: center; gap: 0.45rem;">
-            <ShieldCheck :size="18" color="#34d399" /> KYC Verification
-          </h2>
-          <span class="pill pill-emerald">Tier {{ auth.user?.kyc_tier ?? 0 }}</span>
+    <div class="glass-card row-between">
+      <div>
+        <div style="display: flex; align-items: center; gap: 0.45rem; font-weight: 600;">
+          <ShieldCheck :size="18" color="#34d399" />
+          <span>Identity Verification (KYC Tier {{ auth.user?.kyc_tier ?? 0 }})</span>
         </div>
-
-        <form class="stack" @submit.prevent="submitKycCase">
-          <div class="grid-2">
-            <div class="field">
-              <label>Target Tier</label>
-              <select v-model.number="kycTier" class="select">
-                <option :value="1">Tier 1 (Basic P2P / Swaps / Store)</option>
-                <option :value="2">Tier 2 (Higher Limits + Earn/Loans)</option>
-                <option :value="3">Tier 3 (Institutional Cap)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>ID Type</label>
-              <select v-model="idType" class="select">
-                <option value="bvn">BVN (11 digits)</option>
-                <option value="nin">NIN (11 digits)</option>
-              </select>
-            </div>
-          </div>
-          <div class="grid-2">
-            <div class="field">
-              <label>11-Digit BVN / NIN</label>
-              <input v-model="idNumber" class="input mono" inputmode="numeric" maxlength="11" placeholder="12345678901" required />
-            </div>
-            <div class="field">
-              <label>Date of Birth</label>
-              <input v-model="dob" type="date" class="input" />
-            </div>
-          </div>
-          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">Submit KYC Verification</button>
-        </form>
-
-        <div v-if="auth.kycCases.length > 0" class="stack" style="gap: 0.45rem;">
-          <div class="small muted">Recent KYC Cases</div>
-          <div v-for="c in auth.kycCases" :key="c.id" class="wallet-row small stack" style="gap: 0.3rem;">
-            <div class="row-between">
-              <span>Tier {{ c.target_tier }} • {{ formatIsoDate(c.created_at) }}</span>
-              <span class="pill" :class="c.status === 'approved' ? 'pill-emerald' : c.status === 'rejected' ? 'pill-rose' : 'pill-amber'">
-                {{ c.status }}
-              </span>
-            </div>
-            <div v-if="c.review_notes" class="muted">{{ c.review_notes }}</div>
-          </div>
-        </div>
-      </section>
+        <p class="small muted" style="margin: 0.25rem 0 0;">
+          Manage your BVN/NIN verification and view KYC review status in your Profile page.
+        </p>
+      </div>
+      <RouterLink to="/profile" class="btn btn-secondary btn-sm">Open KYC in Profile</RouterLink>
     </div>
   </div>
 </template>
