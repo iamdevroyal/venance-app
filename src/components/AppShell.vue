@@ -29,9 +29,9 @@ const navItems = computed(() => [
   { to: '/p2p', label: 'P2P', icon: Repeat },
   { to: '/earn', label: 'Earn', icon: Landmark },
   { to: '/wallet', label: 'Wallet', icon: Wallet },
-  { to: '/profile', label: 'Profile', icon: UserCircle2 },
   { to: '/swaps', label: 'Swaps', icon: ArrowLeftRight },
   { to: '/store', label: 'Store', icon: ShoppingBag },
+  { to: '/profile', label: 'Profile', icon: UserCircle2 },
 ]);
 
 onMounted(async () => {
