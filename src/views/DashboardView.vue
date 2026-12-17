@@ -7,6 +7,18 @@ import { formatIsoDate, formatKoboToNgn, formatWeiSummary, formatWeiToVery, trun
 import { useAuthStore } from '@/stores/auth';
 import MarketChart, { type SnapshotPoint } from '@/components/MarketChart.vue';
 
+interface GlobalPriceReference {
+  very_usd_micros: number;
+  usd_ngn_kobo: number;
+  reference_kobo_per_very: number;
+  band_mode: 'collar' | 'fixed_peg' | 'off';
+  collar_bps: number;
+  min_allowed_kobo: number | null;
+  max_allowed_kobo: number | null;
+  very_source: 'veryscan_live' | 'admin_usd_peg';
+  fx_source: 'admin_manual_fx' | 'open_er_api' | 'cached_fx';
+}
+
 interface MarketIndicators {
   latest_price_kobo: number | null;
   median_price_kobo: number | null;
@@ -19,6 +31,7 @@ interface MarketIndicators {
   confidence_level: string;
   warning: string | null;
   calculated_at: string | null;
+  global_reference?: GlobalPriceReference;
 }
 
 interface LinkedWallet {
@@ -181,6 +194,10 @@ onUnmounted(() => {
         <template v-else>
           <div class="stat-value mono">
             {{ indicators?.median_price_kobo ? formatKoboToNgn(indicators.median_price_kobo) : '—' }}
+          </div>
+          <div v-if="indicators?.global_reference" class="small muted">
+            Global Peg: <strong class="mono">{{ formatKoboToNgn(indicators.global_reference.reference_kobo_per_very) }}</strong>
+            (~${{ (indicators.global_reference.very_usd_micros / 1_000_000).toFixed(4) }})
           </div>
           <div class="row-between small muted">
             <span>VWAP: <strong class="mono">{{ indicators?.vwap_price_kobo ? formatKoboToNgn(indicators.vwap_price_kobo) : '—' }}</strong></span>

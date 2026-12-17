@@ -38,6 +38,18 @@ interface PayoutAcc {
   kyc_name_matched: boolean;
 }
 
+interface GlobalPriceReference {
+  very_usd_micros: number;
+  usd_ngn_kobo: number;
+  reference_kobo_per_very: number;
+  band_mode: 'collar' | 'fixed_peg' | 'off';
+  collar_bps: number;
+  min_allowed_kobo: number | null;
+  max_allowed_kobo: number | null;
+  very_source: 'veryscan_live' | 'admin_usd_peg';
+  fx_source: 'admin_manual_fx' | 'open_er_api' | 'cached_fx';
+}
+
 const auth = useAuthStore();
 const router = useRouter();
 
@@ -51,7 +63,9 @@ const walletBalanceWei = ref('0');
 
 const showCreateAd = ref(false);
 const adSide = ref<'sell' | 'buy'>('sell');
-const adPriceNgn = ref('150.00');
+const adPriceNgn = ref('4.79');
+const adPriceTouched = ref(false);
+const globalRef = ref<GlobalPriceReference | null>(null);
 const adTotalVery = ref('100');
 const adMinVery = ref('1');
 const adMaxVery = ref('50');
@@ -84,8 +98,19 @@ const sellExceedsWalletBalance = computed(() => {
 async function loadData(): Promise<void> {
   try {
     const query = sideFilter.value === 'all' ? '' : `?side=${sideFilter.value}`;
-    const res = await apiRequest<{ data: AdItem[] }>(`/p2p/ads${query}`, { auth: false });
+    const [res, indRes] = await Promise.all([
+      apiRequest<{ data: AdItem[] }>(`/p2p/ads${query}`, { auth: false }),
+      apiRequest<{ global_reference?: GlobalPriceReference }>('/market/indicators?window=24h', {
+        auth: false,
+      }).catch(() => ({ global_reference: undefined })),
+    ]);
     ads.value = res.data ?? [];
+    if (indRes.global_reference) {
+      globalRef.value = indRes.global_reference;
+      if (!adPriceTouched.value || indRes.global_reference.band_mode === 'fixed_peg') {
+        adPriceNgn.value = (indRes.global_reference.reference_kobo_per_very / 100).toFixed(2);
+      }
+    }
 
     if (auth.isAuthenticated) {
       const [pRes, wRes, myAdsRes, myOrdersRes] = await Promise.all([
@@ -250,7 +275,33 @@ onMounted(loadData);
 
     <!-- Create Advertisement Panel -->
     <section v-if="showCreateAd" class="glass-card stack">
-      <h2 class="section-title">Publish P2P Advertisement</h2>
+      <div class="row-between" style="flex-wrap: wrap; gap: 0.5rem;">
+        <h2 class="section-title">Publish P2P Advertisement</h2>
+        <button
+          v-if="globalRef"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          @click="
+            adPriceNgn = (globalRef.reference_kobo_per_very / 100).toFixed(2);
+            adPriceTouched = true;
+          "
+        >
+          Use Global Price ({{ formatKoboToNgn(globalRef.reference_kobo_per_very) }})
+        </button>
+      </div>
+      <div v-if="globalRef && globalRef.band_mode !== 'off'" class="alert alert-warning small">
+        <strong>Global Price Reference:</strong>
+        <span class="mono">${{ (globalRef.very_usd_micros / 1_000_000).toFixed(4) }}</span>
+        ≈ <strong class="mono">{{ formatKoboToNgn(globalRef.reference_kobo_per_very) }}/VERY</strong>
+        <template v-if="globalRef.band_mode === 'fixed_peg'">
+          • Fixed peg active (exact global price only).
+        </template>
+        <template v-else-if="globalRef.min_allowed_kobo && globalRef.max_allowed_kobo">
+          • Allowed P2P Range:
+          <strong class="mono">{{ formatKoboToNgn(globalRef.min_allowed_kobo) }} – {{ formatKoboToNgn(globalRef.max_allowed_kobo) }}</strong>
+          (±{{ (globalRef.collar_bps / 100).toFixed(0) }}%)
+        </template>
+      </div>
       <form class="stack" @submit.prevent="createAd">
         <div class="grid-3">
           <div class="field">
@@ -262,7 +313,13 @@ onMounted(loadData);
           </div>
           <div class="field">
             <label>Price per VERY (NGN)</label>
-            <input v-model="adPriceNgn" class="input mono" required />
+            <input
+              v-model="adPriceNgn"
+              class="input mono"
+              :readonly="globalRef?.band_mode === 'fixed_peg'"
+              required
+              @input="adPriceTouched = true"
+            />
           </div>
           <div class="field">
             <label>Total Quantity (VERY)</label>

@@ -82,7 +82,7 @@ interface LoanTerms {
 
 interface ValuationSummary {
   rate_kobo_per_very: number | null;
-  source: 'market_24h' | 'admin_fallback' | 'unavailable';
+  source: 'market_24h' | 'admin_fallback' | 'global_oracle' | 'unavailable';
   trade_count: number;
   calculated_at: string | null;
 }
@@ -571,7 +571,7 @@ onMounted(loadAll);
           </div>
           <span v-if="valuation?.rate_kobo_per_very" class="pill pill-cyan">
             1 VERY ≈ {{ formatKoboToNgn(valuation.rate_kobo_per_very) }}
-            ({{ valuation.source === 'admin_fallback' ? 'Admin Rate' : 'Live Market' }})
+            ({{ valuation.source === 'admin_fallback' ? 'Admin Rate' : valuation.source === 'global_oracle' ? 'Global Oracle' : 'Live Market' }})
           </span>
           <span v-else class="pill pill-amber">Market Rate Updating</span>
         </div>
